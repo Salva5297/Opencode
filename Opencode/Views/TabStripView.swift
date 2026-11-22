@@ -7,22 +7,28 @@ struct TabStripView: View {
     var onNewBrowser: (() -> Void)?
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.tabs) { item in
-                    TabChip(item: item, isActive: item.id == model.activeTabID, compact: compact)
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(model.tabs) { item in
+                        TabItemView(item: item, isActive: item.id == model.activeTabID, compact: compact)
+                    }
                 }
-
-                NewTabMenu(compact: compact, onNewBrowser: onNewBrowser)
+                .padding(.horizontal, 6)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, compact ? 8 : 6)
+
+            NewTabMenu(compact: compact, onNewBrowser: onNewBrowser)
+                .padding(.horizontal, 8)
         }
-        .background(.bar)
+        .frame(height: 40)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .bottom) {
+            OCDivider()
+        }
     }
 }
 
-private struct TabChip: View {
+private struct TabItemView: View {
     @EnvironmentObject private var model: AppModel
 
     let item: TabItem
@@ -31,59 +37,45 @@ private struct TabChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: item.tab.iconName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isActive ? Color.accentColor : .secondary)
+            OCStatusDot(color: model.indicator(for: item).color, size: 4)
+                .opacity(model.indicator(for: item) == .none ? 0 : 1)
 
             Text(model.title(for: item))
-                .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                .font(OCTheme.mono(12, weight: isActive ? .medium : .regular))
+                .foregroundStyle(isActive ? OCTheme.textBright : OCTheme.textMuted)
                 .lineLimit(1)
-                .frame(maxWidth: compact ? 120 : 180, alignment: .leading)
-
-            Circle()
-                .fill(model.indicator(for: item).color)
-                .frame(width: 6, height: 6)
-                .opacity(model.indicator(for: item) == .none ? 0 : 1)
+                .frame(maxWidth: compact ? 110 : 160, alignment: .leading)
 
             if model.unread(for: item) > 0 {
                 Text("\(min(model.unread(for: item), 99))")
-                    .font(.system(size: 10, weight: .bold))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.accentColor))
+                    .font(OCTheme.mono(8, weight: .bold))
                     .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(OCTheme.accent)
+                    )
             }
 
             Button {
                 model.closeTab(item.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(OCTheme.textFaint)
+                    .frame(width: 13, height: 13)
             }
             .buttonStyle(.plain)
-            .contextMenu {
-                Button("Cerrar") {
-                    model.closeTab(item.id)
-                }
-                if case .terminal = item.tab {
-                    Button("Cerrar y terminar", role: .destructive) {
-                        model.closeTab(item.id, terminate: true)
-                    }
-                }
-            }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isActive ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.09))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(isActive ? Color.accentColor.opacity(0.55) : Color.clear, lineWidth: 1)
-        )
+        .padding(.vertical, 8)
+        .background(isActive ? OCTheme.surfaceRaised : Color.clear)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(isActive ? OCTheme.textBright : Color.clear)
+                .frame(height: 1)
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             model.selectTab(item.id)
@@ -146,9 +138,17 @@ struct NewTabMenu: View {
             }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: compact ? 28 : 30, height: compact ? 28 : 30)
-                .background(Circle().fill(Color.secondary.opacity(0.15)))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(OCTheme.textSecondary)
+                .frame(width: compact ? 24 : 26, height: compact ? 24 : 26)
+                .background(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .fill(OCTheme.surfaceButton)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .stroke(OCTheme.border, lineWidth: 1)
+                )
         }
     }
 }

@@ -12,114 +12,142 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Servidor") {
-                    TextField("http://192.168.1.10:4096", text: $draft.baseURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+            ZStack {
+                OCTheme.canvas.ignoresSafeArea()
 
-                    TextField("Usuario", text: $draft.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("Ajustes")
+                            .font(OCTheme.mono(22))
+                            .foregroundStyle(OCTheme.textBright)
 
-                    SecureField("Contraseña (opcional)", text: $password)
+                        Text("Conexión, credenciales y comprobaciones internas.")
+                            .font(OCTheme.mono(12))
+                            .foregroundStyle(OCTheme.textSecondary)
 
-                    Text("La contraseña se guarda en el Llavero del dispositivo, nunca en claro.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                        OCFormSection(title: "Servidor") {
+                            OCTextField(
+                                placeholder: "http://192.168.1.10:4096",
+                                text: $draft.baseURL,
+                                keyboard: .URL
+                            )
 
-                Section("Carpeta por defecto") {
-                    TextField("/Users/tu/Proyecto", text: $draft.defaultDirectory)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                            OCTextField(placeholder: "Usuario", text: $draft.username)
 
-                    Text("Se usa para las sesiones nuevas y para abrir terminales. Vacía significa la carpeta del servidor.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                            OCTextField(
+                                placeholder: "Contraseña (opcional)",
+                                text: $password,
+                                secure: true
+                            )
 
-                Section("Conexión") {
-                    HStack {
-                        Circle()
-                            .fill(model.connection.tint)
-                            .frame(width: 8, height: 8)
-                        Text(model.connection.summary)
-                            .font(.subheadline)
-                            .lineLimit(2)
-                        Spacer()
-                        if let version = model.serverVersion {
-                            Text("v\(version)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text("La contraseña se guarda en el Llavero, nunca en claro.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
                         }
-                    }
 
-                    Button(testing ? "Probando…" : "Probar conexión") {
-                        Task { await testConnection() }
-                    }
-                    .disabled(testing)
+                        OCFormSection(title: "Carpeta por defecto") {
+                            OCTextField(
+                                placeholder: "/Users/tu/Proyecto",
+                                text: $draft.defaultDirectory
+                            )
 
-                    if let testResult {
-                        Text(testResult)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                            Text("Se usa para sesiones nuevas y terminales. Vacía significa la carpeta del servidor.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                        }
 
-                Section("Atajos de teclado") {
-                    shortcutRow("Nueva sesión", "⌘T")
-                    shortcutRow("Nueva terminal", "⌘⇧T")
-                    shortcutRow("Nuevo navegador", "⌘⇧B")
-                    shortcutRow("Cerrar pestaña", "⌘W")
-                    shortcutRow("Siguiente / anterior", "⌃⇥ / ⌃⇧⇥")
-                    shortcutRow("Siguiente / anterior", "⌘⇧] / ⌘⇧[")
-                    shortcutRow("Ir a la pestaña n", "⌘1…⌘9")
-                    shortcutRow("Terminal: interrumpir", "⌃C")
-                }
+                        OCFormSection(title: "Conexión") {
+                            HStack(spacing: 6) {
+                                OCStatusDot(color: model.connection.tint, size: 4)
+                                Text(model.connection.summary)
+                                    .font(OCTheme.mono(11))
+                                    .foregroundStyle(OCTheme.textPrimary)
+                                    .lineLimit(2)
+                                Spacer()
+                                if let version = model.serverVersion {
+                                    Text("v\(version)")
+                                        .font(OCTheme.mono(9))
+                                        .foregroundStyle(OCTheme.textMuted)
+                                }
+                            }
 
-                Section("Comprobaciones internas") {
-                    let passed = checks.filter(\.passed).count
-                    Text("\(passed)/\(checks.count) correctas")
-                        .font(.subheadline.weight(.semibold))
+                            Button(testing ? "Probando…" : "Probar conexión") {
+                                Task { await testConnection() }
+                            }
+                            .buttonStyle(OCSecondaryButtonStyle())
+                            .disabled(testing)
 
-                    ForEach(checks) { check in
-                        HStack {
-                            Image(systemName: check.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundStyle(check.passed ? .green : .red)
-                            Text(check.name)
-                                .font(.footnote)
-                            Spacer()
-                            if !check.detail.isEmpty {
-                                Text(check.detail)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                            if let testResult {
+                                Text(testResult)
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                    }
 
-                    Button("Ejecutar de nuevo") {
-                        checks = SelfCheck.run()
-                    }
-                }
+                        OCFormSection(title: "Atajos") {
+                            shortcutRow("Nueva sesión", "⌘T")
+                            shortcutRow("Nueva terminal", "⌘⇧T")
+                            shortcutRow("Nuevo navegador", "⌘⇧B")
+                            shortcutRow("Cerrar pestaña", "⌘W")
+                            shortcutRow("Cambiar de pestaña", "⌃⇥ / ⌃⇧⇥")
+                            shortcutRow("Cambiar de pestaña", "⌘⇧] / ⌘⇧[")
+                            shortcutRow("Ir a la pestaña n", "⌘1…⌘9")
+                            shortcutRow("Terminal: interrumpir", "⌃C")
+                        }
 
-                Section {
-                    Button("Guardar y reconectar") {
-                        let settings = draft
-                        let secret = password
-                        Task { await model.apply(settings: settings, password: secret) }
-                        dismiss()
+                        OCFormSection(title: "Comprobaciones internas") {
+                            let passed = checks.filter(\.passed).count
+                            Text("\(passed)/\(checks.count) correctas")
+                                .font(OCTheme.mono(11, weight: .medium))
+                                .foregroundStyle(OCTheme.textPrimary)
+
+                            ForEach(checks) { check in
+                                HStack(spacing: 6) {
+                                    Image(systemName: check.passed ? "checkmark" : "xmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(check.passed ? OCTheme.green : OCTheme.red)
+
+                                    Text(check.name)
+                                        .font(OCTheme.mono(10))
+                                        .foregroundStyle(OCTheme.textSecondary)
+
+                                    Spacer()
+
+                                    Text(check.passed ? "ok" : check.detail)
+                                        .font(OCTheme.mono(9))
+                                        .foregroundStyle(OCTheme.textFaint)
+                                }
+                            }
+
+                            Button("Ejecutar de nuevo") {
+                                checks = SelfCheck.run()
+                            }
+                            .buttonStyle(OCGhostButtonStyle())
+                        }
+
+                        HStack(spacing: 8) {
+                            Button("Cerrar") { dismiss() }
+                                .buttonStyle(OCGhostButtonStyle())
+
+                            Spacer()
+
+                            Button("Guardar y reconectar") {
+                                let settings = draft
+                                let secret = password
+                                Task { await model.apply(settings: settings, password: secret) }
+                                dismiss()
+                            }
+                            .buttonStyle(OCPrimaryButtonStyle())
+                        }
+
+                        Spacer(minLength: 24)
                     }
+                    .padding(18)
                 }
             }
-            .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 draft = model.settings
                 password = model.password
@@ -131,11 +159,18 @@ struct SettingsView: View {
     private func shortcutRow(_ title: String, _ keys: String) -> some View {
         HStack {
             Text(title)
-                .font(.subheadline)
+                .font(OCTheme.mono(11))
+                .foregroundStyle(OCTheme.textSecondary)
             Spacer()
             Text(keys)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textMuted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusChip, style: .continuous)
+                        .fill(OCTheme.chip)
+                )
         }
     }
 

@@ -149,13 +149,14 @@ struct BrowserPane: View {
 
             if let error = browser.errorText {
                 Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.amber)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Color.black.opacity(0.35))
+                    .background(OCTheme.canvas)
             }
         }
+        .background(OCTheme.canvas)
         .onChange(of: browser.currentURL) { _, newValue in
             onLocationChange(newValue, browser.pageTitle)
         }
@@ -165,36 +166,58 @@ struct BrowserPane: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Button { browser.goBack() } label: {
                 Image(systemName: "chevron.left")
+                    .font(.system(size: 10, weight: .semibold))
             }
+            .buttonStyle(OCGhostButtonStyle())
             .disabled(!browser.canGoBack)
+            .opacity(browser.canGoBack ? 1 : 0.4)
 
             Button { browser.goForward() } label: {
                 Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
             }
+            .buttonStyle(OCGhostButtonStyle())
             .disabled(!browser.canGoForward)
+            .opacity(browser.canGoForward ? 1 : 0.4)
 
             Button { browser.reload() } label: {
                 Image(systemName: browser.isLoading ? "xmark" : "arrow.clockwise")
+                    .font(.system(size: 10, weight: .semibold))
             }
+            .buttonStyle(OCGhostButtonStyle())
 
             TextField("http://192.168.1.10:3000", text: $browser.address)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(OCTheme.mono(11))
+                .foregroundStyle(OCTheme.textPrimary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .fill(OCTheme.surfaceRaised)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .stroke(OCTheme.borderSoft, lineWidth: 1)
+                )
                 .onSubmit { browser.submitAddress() }
 
             Button { browser.submitAddress() } label: {
-                Image(systemName: "arrow.right.circle.fill")
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10, weight: .semibold))
             }
+            .buttonStyle(OCGhostButtonStyle())
         }
-        .font(.system(size: 15))
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .bottom) { OCDivider() }
     }
 }
 

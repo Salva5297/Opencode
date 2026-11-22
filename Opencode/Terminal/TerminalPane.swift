@@ -14,12 +14,12 @@ struct TerminalPane: View {
 
             if let error = session.lastError, session.status.isLive {
                 Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.amber)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.4))
+                    .background(OCTheme.canvas)
             }
 
             TerminalAccessoryBar(session: session)
@@ -176,18 +176,19 @@ struct TerminalAccessoryBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
         }
-        .background(.bar)
+        .background(OCTheme.canvas)
     }
 
     private func keyButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.caption.monospaced())
-                .padding(.horizontal, 9)
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textSecondary)
+                .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.secondary.opacity(0.15))
+                    RoundedRectangle(cornerRadius: OCTheme.radiusChip, style: .continuous)
+                        .fill(OCTheme.chip)
                 )
         }
         .buttonStyle(.plain)

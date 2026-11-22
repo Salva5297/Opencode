@@ -7,7 +7,7 @@ struct ChatPane: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            OCDivider()
             transcript
 
             if !chat.permissions.isEmpty {
@@ -16,38 +16,47 @@ struct ChatPane: View {
 
             composer
         }
+        .background(OCTheme.canvas)
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                OCEyebrow(text: "Session")
+                Spacer()
+                OCStatusDot(color: statusColor, size: 4)
+                Text(statusLabel)
+                    .font(OCTheme.mono(9, weight: .semibold))
+                    .textCase(.uppercase)
+                    .tracking(1)
+                    .foregroundStyle(statusColor)
+            }
 
-            Text(chat.title)
-                .font(.headline)
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(chat.title)
+                    .font(OCTheme.mono(15, weight: .medium))
+                    .foregroundStyle(OCTheme.textBright)
+                    .lineLimit(1)
 
-            Text(chat.status.label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                Spacer()
 
-            Spacer()
-
-            if chat.status.isRunning {
-                ProgressView()
-                    .controlSize(.small)
+                if chat.status.isRunning {
+                    Button("stop") {
+                        Task { await app.interrupt(sessionID: chat.sessionID) }
+                    }
+                    .buttonStyle(OCGhostButtonStyle())
+                }
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
+        .background(OCTheme.canvas)
     }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if chat.messages.isEmpty {
                         emptyState
                     }
@@ -61,7 +70,7 @@ struct ChatPane: View {
                         .frame(height: 1)
                         .id("bottom")
                 }
-                .padding(12)
+                .padding(14)
             }
             .onChange(of: chat.messages.last?.id) { _, _ in
                 withAnimation {
@@ -76,13 +85,12 @@ struct ChatPane: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Sesión vacía")
-                .font(.headline)
+            OCEyebrow(text: "Sesión vacía")
             Text("Escribe un mensaje para empezar a trabajar con el agente.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(OCTheme.mono(12))
+                .foregroundStyle(OCTheme.textSecondary)
         }
-        .padding(.vertical, 24)
+        .padding(.vertical, 18)
     }
 
     private var permissionsBar: some View {
@@ -95,7 +103,8 @@ struct ChatPane: View {
             }
             .padding(10)
         }
-        .background(.bar)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .top) { OCDivider() }
     }
 
     private var composer: some View {
@@ -104,58 +113,80 @@ struct ChatPane: View {
                 TextField("Escribe un mensaje…", text: $chat.draft, axis: .vertical)
                     .lineLimit(1...6)
                     .textFieldStyle(.plain)
+                    .font(OCTheme.mono(13))
+                    .foregroundStyle(OCTheme.textPrimary)
                     .padding(10)
                     .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(Color(uiColor: .secondarySystemBackground))
+                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                            .fill(OCTheme.surfaceRaised)
                     )
-
-                if chat.status.isRunning {
-                    Button {
-                        Task { await app.interrupt(sessionID: chat.sessionID) }
-                    } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.orange)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                            .stroke(OCTheme.borderSoft, lineWidth: 1)
+                    )
+                    .onSubmit {
+                        Task { await app.sendPrompt(sessionID: chat.sessionID) }
                     }
-                    .buttonStyle(.plain)
-                }
 
                 Button {
                     Task { await app.sendPrompt(sessionID: chat.sessionID) }
                 } label: {
-                    Image(systemName: chat.isSending ? "hourglass" : "arrow.up.circle.fill")
-                        .font(.title2)
+                    Image(systemName: chat.isSending ? "hourglass" : "arrow.up")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(canSend ? OCTheme.canvas : OCTheme.textMuted)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                                .fill(canSend ? OCTheme.textBright : OCTheme.surfaceButton)
+                        )
                 }
                 .buttonStyle(.plain)
-                .disabled(
-                    chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.isSending
-                )
+                .disabled(!canSend)
             }
 
             if let error = chat.lastError {
                 Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.amber)
                     .lineLimit(3)
             }
         }
         .padding(10)
-        .background(.bar)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .top) { OCDivider() }
+    }
+
+    private var canSend: Bool {
+        !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isSending
+    }
+
+    private var statusLabel: String {
+        switch chat.status {
+        case .running:
+            return "running"
+        case .awaitingPermission:
+            return "awaiting permission"
+        case .idle:
+            return "idle"
+        case .failed:
+            return "error"
+        case .unknown:
+            return "idle"
+        }
     }
 
     private var statusColor: Color {
         switch chat.status {
         case .running:
-            return .orange
+            return OCTheme.amber
         case .awaitingPermission:
-            return .purple
+            return OCTheme.accent
         case .idle:
-            return .green
+            return OCTheme.green
         case .failed:
-            return .red
+            return OCTheme.red
         case .unknown:
-            return .secondary
+            return OCTheme.textFaint
         }
     }
 }
@@ -164,45 +195,74 @@ struct ChatMessageRow: View {
     let message: ChatMessage
 
     var body: some View {
-        HStack {
-            if message.role == .user {
-                Spacer(minLength: 40)
-            }
+        VStack(alignment: .leading, spacing: 5) {
+            Text(roleLabel)
+                .font(OCTheme.mono(9, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(1.2)
+                .foregroundStyle(roleColor)
 
-            VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
-                Text(message.text)
-                    .font(message.role == .tool ? .caption.monospaced() : .body)
-                    .foregroundStyle(message.role == .user ? Color.white : Color.primary)
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(background)
-                    )
-                    .textSelection(.enabled)
+            Text(message.text)
+                .font(message.role == .tool ? OCTheme.mono(11) : OCTheme.mono(13))
+                .foregroundStyle(OCTheme.textPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let timestamp = message.timestamp {
-                    Text(timestamp, style: .time)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+            if let timestamp = message.timestamp {
+                Text(timestamp, style: .time)
+                    .font(OCTheme.mono(9))
+                    .foregroundStyle(OCTheme.textFaint)
             }
+        }
+        .padding(message.role == .tool || message.role == .user ? 10 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(background)
+        .overlay(border)
+    }
 
-            if message.role != .user {
-                Spacer(minLength: 40)
-            }
+    private var roleLabel: String {
+        switch message.role {
+        case .user:
+            return "user"
+        case .assistant:
+            return "assistant"
+        case .tool:
+            return "tool"
+        case .system:
+            return "system"
+        }
+    }
+
+    private var roleColor: Color {
+        switch message.role {
+        case .user:
+            return OCTheme.accent
+        case .assistant:
+            return OCTheme.textMuted
+        case .tool:
+            return OCTheme.amber
+        case .system:
+            return OCTheme.textFaint
         }
     }
 
     private var background: Color {
         switch message.role {
         case .user:
-            return .accentColor
-        case .assistant:
-            return Color(uiColor: .secondarySystemBackground)
+            return OCTheme.surface
         case .tool:
-            return Color(uiColor: .tertiarySystemBackground)
-        case .system:
-            return Color(uiColor: .secondarySystemBackground).opacity(0.6)
+            return OCTheme.surfaceRaised
+        case .assistant, .system:
+            return .clear
+        }
+    }
+
+    @ViewBuilder
+    private var border: some View {
+        if message.role == .user || message.role == .tool {
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .stroke(OCTheme.border, lineWidth: 1)
         }
     }
 }
@@ -213,53 +273,58 @@ struct PermissionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "lock.shield")
-                Text("Permiso: \(permission.action)")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
-            }
+            Text("Permiso · \(permission.action)")
+                .font(OCTheme.mono(9, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(1.2)
+                .foregroundStyle(OCTheme.amber)
+                .lineLimit(1)
 
             if !permission.resources.isEmpty {
-                Text(permission.resources.joined(separator: ", "))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                Text(permission.resources.joined(separator: " · "))
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textSecondary)
                     .lineLimit(2)
             }
 
             if let message = permission.message, !message.isEmpty {
                 Text(message)
-                    .font(.footnote)
+                    .font(OCTheme.mono(11))
+                    .foregroundStyle(OCTheme.textPrimary)
                     .lineLimit(2)
             }
 
-            HStack(spacing: 8) {
-                Button("Permitir una vez") {
+            HStack(spacing: 6) {
+                Button("Una vez") {
                     Task { await app.reply(permission: permission, reply: "once") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(OCPrimaryButtonStyle())
 
                 Button("Siempre") {
                     Task { await app.reply(permission: permission, reply: "always") }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(OCSecondaryButtonStyle())
 
-                Button("Rechazar", role: .destructive) {
+                Button("Rechazar") {
                     Task { await app.reply(permission: permission, reply: "reject") }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(OCGhostButtonStyle())
             }
-            .font(.caption)
         }
-        .padding(12)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.purple.opacity(0.12))
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .fill(OCTheme.amber.opacity(0.08))
         )
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(OCTheme.amber)
+                .frame(width: 2)
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.purple.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .stroke(OCTheme.amber.opacity(0.35), lineWidth: 1)
         )
     }
 }

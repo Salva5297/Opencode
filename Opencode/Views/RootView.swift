@@ -14,7 +14,7 @@ struct RootView: View {
             let mode = LayoutMode.resolve(width: proxy.size.width, sizeClass: sizeClass)
 
             ZStack {
-                Color(uiColor: .systemBackground)
+                OCTheme.canvas
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
@@ -22,7 +22,6 @@ struct RootView: View {
 
                     if mode != .folded {
                         TabStripView(onNewBrowser: { showBrowserPrompt = true })
-                        Divider()
                     }
 
                     content(mode: mode, size: proxy.size)
@@ -50,41 +49,22 @@ struct RootView: View {
             SettingsView()
         }
         .sheet(isPresented: $showBrowserPrompt) {
-            NavigationStack {
-                Form {
-                    TextField("http://192.168.1.10:3000", text: $newBrowserURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-
-                    Text("Escribe la dirección de un servicio de la LAN o de la VPN. localhost es el propio iPhone.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .navigationTitle("Nuevo navegador")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Abrir") {
-                            model.newBrowser(rawURL: newBrowserURL)
-                            newBrowserURL = ""
-                            showBrowserPrompt = false
-                        }
-                    }
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancelar") {
-                            showBrowserPrompt = false
-                        }
-                    }
-                }
+            NewBrowserSheet(url: $newBrowserURL) {
+                model.newBrowser(rawURL: newBrowserURL)
+                newBrowserURL = ""
+                showBrowserPrompt = false
+            } onCancel: {
+                showBrowserPrompt = false
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.height(230)])
+            .presentationBackground(OCTheme.canvas)
         }
         .background(alignment: .topLeading) {
             ShortcutLayer()
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
         }
+        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
@@ -96,7 +76,9 @@ struct RootView: View {
                     HStack(spacing: 1) {
                         pane(active)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Divider()
+                        Rectangle()
+                            .fill(OCTheme.borderSoft)
+                            .frame(width: 1)
                         pane(second)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -110,7 +92,9 @@ struct RootView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if let bottom = model.bottomCompanion {
-                        Divider()
+                        Rectangle()
+                            .fill(OCTheme.border)
+                            .frame(height: 1)
                         pane(bottom)
                             .frame(height: max(200, size.height * 0.4))
                     }
@@ -161,37 +145,74 @@ struct RootView: View {
     private var loading: some View {
         VStack(spacing: 10) {
             ProgressView()
-            Text("Preparando la pestaña…")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .tint(OCTheme.textSecondary)
+            OCEyebrow(text: "Preparando pestaña")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(OCTheme.canvas)
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "rectangle.on.rectangle")
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            OCMark(size: 26)
 
             Text("Sin pestañas")
-                .font(.title3.weight(.semibold))
+                .font(OCTheme.mono(22, weight: .regular))
+                .foregroundStyle(OCTheme.textBright)
 
-            Text("Abre una sesión, una terminal o un navegador con el botón +.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            Text("Abre una sesión, una terminal o un navegador. Cada pestaña mantiene su propio estado.")
+                .font(OCTheme.mono(13))
+                .foregroundStyle(OCTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if case .failed(let message) = model.connection {
                 Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+                    .font(OCTheme.mono(11))
+                    .foregroundStyle(OCTheme.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(OCTheme.canvas)
+    }
+}
+
+private struct NewBrowserSheet: View {
+    @Binding var url: String
+    let onOpen: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            OCEyebrow(text: "Nuevo navegador")
+
+            OCTextField(
+                placeholder: "http://192.168.1.10:3000",
+                text: $url,
+                keyboard: .URL
+            )
+
+            Text("Una dirección de la LAN o la VPN. localhost es el propio iPhone.")
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Button("Cancelar", action: onCancel)
+                    .buttonStyle(OCGhostButtonStyle())
+
+                Spacer()
+
+                Button("Abrir", action: onOpen)
+                    .buttonStyle(OCPrimaryButtonStyle())
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(OCTheme.canvas)
     }
 }
 
@@ -202,22 +223,32 @@ private struct TopBar: View {
     @Binding var showSettings: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(model.connection.tint)
-                .frame(width: 8, height: 8)
+        HStack(spacing: 8) {
+            OCMark(size: 15)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.activeTab.map { model.title(for: $0) } ?? "Opencode")
-                    .font(.headline)
-                    .lineLimit(1)
+            Text("opencode")
+                .font(OCTheme.mono(15, weight: .semibold))
+                .foregroundStyle(OCTheme.textBright)
 
-                Text(mode.label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            Text("v2")
+                .font(OCTheme.mono(9, weight: .semibold))
+                .foregroundStyle(OCTheme.textMuted)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .stroke(OCTheme.border, lineWidth: 1)
+                )
 
             Spacer()
+
+            HStack(spacing: 4) {
+                OCStatusDot(color: model.connection.tint, size: 4)
+                Text(connectionShort)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textMuted)
+                    .lineLimit(1)
+            }
 
             if mode == .open {
                 splitMenu
@@ -227,17 +258,39 @@ private struct TopBar: View {
                 Task { await model.connect() }
             } label: {
                 Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12))
+                    .foregroundStyle(OCTheme.textSecondary)
             }
+            .buttonStyle(.plain)
 
             Button {
                 showSettings = true
             } label: {
-                Image(systemName: "gearshape")
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13))
+                    .foregroundStyle(OCTheme.textSecondary)
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .padding(.horizontal, 12)
+        .frame(height: 44)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .bottom) {
+            OCDivider()
+        }
+    }
+
+    private var connectionShort: String {
+        switch model.connection {
+        case .connected:
+            return "connected"
+        case .connecting:
+            return "connecting"
+        case .failed:
+            return "offline"
+        case .unknown:
+            return "idle"
+        }
     }
 
     private var splitMenu: some View {
@@ -253,6 +306,8 @@ private struct TopBar: View {
             }
         } label: {
             Image(systemName: model.splitCompanion == nil ? "rectangle" : "rectangle.split.2x1")
+                .font(.system(size: 12))
+                .foregroundStyle(OCTheme.textSecondary)
         }
     }
 }
