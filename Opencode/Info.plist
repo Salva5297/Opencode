@@ -20,6 +20,17 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.salva.Opencode.pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>opencode</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -29,6 +40,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Para conectar con tu servidor de OpenCode y con los servicios que corren en tu red local.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Para leer el código QR de tu servidor de OpenCode y conectarte sin escribir la dirección.</string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

@@ -40,6 +40,10 @@ private struct TabItemView: View {
             OCStatusDot(color: model.indicator(for: item).color, size: 4)
                 .opacity(model.indicator(for: item) == .none ? 0 : 1)
 
+            Image(systemName: item.tab.iconName)
+                .font(.system(size: 9))
+                .foregroundStyle(isActive ? OCTheme.textSecondary : OCTheme.textFaint)
+
             Text(model.title(for: item))
                 .font(OCTheme.mono(12, weight: isActive ? .medium : .regular))
                 .foregroundStyle(isActive ? OCTheme.textBright : OCTheme.textMuted)

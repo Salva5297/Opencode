@@ -5,6 +5,11 @@ enum BrowserURL {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !value.contains(" ") else { return nil }
 
+        // `ftp://…`, `file://…` y demás no son navegables desde aquí.
+        if let scheme = AddressText.schemePrefix(value), !AddressText.isWebScheme(scheme) {
+            return nil
+        }
+
         let lowered = value.lowercased()
         if !lowered.hasPrefix("http://") && !lowered.hasPrefix("https://") {
             value = "http://" + value

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var testResult: String?
     @State private var checks: [SelfCheckResult] = []
+    @State private var showPair = false
+    @State private var showQR = false
 
     var body: some View {
         NavigationStack {
@@ -21,11 +23,39 @@ struct SettingsView: View {
                             .font(OCTheme.mono(22))
                             .foregroundStyle(OCTheme.textBright)
 
-                        Text("Conexión, credenciales y comprobaciones internas.")
+                        Text("Servidores, conexión y comprobaciones internas.")
                             .font(OCTheme.mono(12))
                             .foregroundStyle(OCTheme.textSecondary)
 
-                        OCFormSection(title: "Servidor") {
+                        OCFormSection(title: "Servidores") {
+                            if model.servers.isEmpty {
+                                Text("Todavía no hay ningún servidor. Escanea el QR de tu OpenCode para añadirlo.")
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.textMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                ForEach(model.servers) { server in
+                                    serverRow(server)
+                                }
+                            }
+
+                            HStack(spacing: 8) {
+                                Button("Añadir con QR") { showPair = true }
+                                    .buttonStyle(OCSecondaryButtonStyle())
+
+                                if model.activeServerID != nil {
+                                    Button("Compartir QR") { showQR = true }
+                                        .buttonStyle(OCGhostButtonStyle())
+                                }
+                            }
+
+                            Text("Mantén pulsado un servidor para olvidarlo. Cada uno guarda su contraseña y sus pestañas.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        OCFormSection(title: model.activeServerID == nil ? "Nuevo servidor" : "Servidor activo") {
                             OCTextField(
                                 placeholder: "http://192.168.1.10:4096",
                                 text: $draft.baseURL,
@@ -40,9 +70,10 @@ struct SettingsView: View {
                                 secure: true
                             )
 
-                            Text("La contraseña se guarda en el Llavero, nunca en claro.")
+                            Text("La contraseña se guarda en el Llavero, nunca en claro, y solo para este servidor.")
                                 .font(OCTheme.mono(10))
                                 .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         OCFormSection(title: "Carpeta por defecto") {
@@ -54,6 +85,7 @@ struct SettingsView: View {
                             Text("Se usa para sesiones nuevas y terminales. Vacía significa la carpeta del servidor.")
                                 .font(OCTheme.mono(10))
                                 .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         OCFormSection(title: "Conexión") {
@@ -139,6 +171,7 @@ struct SettingsView: View {
                                 dismiss()
                             }
                             .buttonStyle(OCPrimaryButtonStyle())
+                            .disabled(draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
 
                         Spacer(minLength: 24)
@@ -149,9 +182,75 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
-                draft = model.settings
-                password = model.password
+                syncDraft()
                 checks = SelfCheck.run()
+            }
+            .onChange(of: model.activeServerID) { _, _ in
+                syncDraft()
+            }
+            .sheet(isPresented: $showPair) {
+                PairServerSheet()
+            }
+            .sheet(isPresented: $showQR) {
+                ServerQRSheet()
+            }
+        }
+    }
+
+    private func syncDraft() {
+        if model.activeServerID == nil {
+            draft = ConnectionSettings(baseURL: "")
+            password = ""
+        } else {
+            draft = model.settings
+            password = model.password
+        }
+        testResult = nil
+    }
+
+    private func serverRow(_ server: ServerBookmark) -> some View {
+        let active = server.id == model.activeServerID
+
+        return Button {
+            guard !active else { return }
+            Haptics.selection()
+            Task { await model.switchServer(to: server.id) }
+        } label: {
+            HStack(spacing: 10) {
+                OCStatusDot(
+                    color: active ? model.connection.tint : OCTheme.textFaint,
+                    size: 5
+                )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(server.displayName)
+                        .font(OCTheme.mono(12, weight: active ? .medium : .regular))
+                        .foregroundStyle(active ? OCTheme.textBright : OCTheme.textSecondary)
+                        .lineLimit(1)
+
+                    Text(server.baseURL)
+                        .font(OCTheme.mono(9))
+                        .foregroundStyle(OCTheme.textMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if active {
+                    Text("activo")
+                        .font(OCTheme.mono(9, weight: .semibold))
+                        .textCase(.uppercase)
+                        .tracking(1)
+                        .foregroundStyle(OCTheme.textMuted)
+                }
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Olvidar servidor", role: .destructive) {
+                Task { await model.removeServer(server.id) }
             }
         }
     }
@@ -188,8 +287,10 @@ struct SettingsView: View {
             let info = try await client.serverInfo()
             let version = info["version"]?.stringValue ?? "?"
             testResult = "Correcto. Servidor v\(version)."
+            Haptics.success()
         } catch {
             testResult = error.localizedDescription
+            Haptics.error()
         }
 
         testing = false

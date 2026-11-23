@@ -1,14 +1,16 @@
 import Foundation
 import Security
 
-/// La contraseña del servidor nunca se guarda en claro ni en UserDefaults:
-/// solo en el Llavero del dispositivo.
+/// Las contraseñas de los servidores nunca se guardan en claro ni en
+/// UserDefaults: solo en el Llavero del dispositivo, una entrada por servidor.
 enum Keychain {
     private static let service = "com.salva.Opencode"
-    private static let account = "server-password"
 
-    static func save(_ password: String) {
-        delete()
+    /// Cuenta de la versión anterior, cuando solo había un servidor.
+    static let legacyAccount = "server-password"
+
+    static func save(_ password: String, account: String = Keychain.legacyAccount) {
+        delete(account: account)
         guard !password.isEmpty, let data = password.data(using: .utf8) else { return }
 
         let query: [String: Any] = [
@@ -22,7 +24,7 @@ enum Keychain {
         SecItemAdd(query as CFDictionary, nil)
     }
 
-    static func load() -> String {
+    static func load(account: String = Keychain.legacyAccount) -> String {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -41,7 +43,7 @@ enum Keychain {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    static func delete() {
+    static func delete(account: String = Keychain.legacyAccount) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

@@ -172,6 +172,17 @@ struct OpenCodeClient {
         return session
     }
 
+    /// Sesiones que ya existen en el servidor, para reabrirlas desde la app.
+    func sessions() async throws -> [ServerSession] {
+        guard let request = makeRequest("GET", path: "/api/session") else {
+            throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
+        }
+
+        let json = try decodeJSON(try await send(request))
+        let values = json["data"]?.arrayValue ?? json.arrayValue ?? []
+        return values.compactMap { ServerSession.parse($0) }
+    }
+
     func messages(sessionID: String) async throws -> [JSONValue] {
         let path = "/api/session/\(escaped(sessionID))/message"
         let query = [

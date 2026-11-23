@@ -6,6 +6,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var showSettings = false
+    @State private var showPair = false
+    @State private var showSessions = false
     @State private var showBrowserPrompt = false
     @State private var newBrowserURL = ""
 
@@ -18,10 +20,19 @@ struct RootView: View {
                     .ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    TopBar(mode: mode, showSettings: $showSettings)
+                    TopBar(
+                        mode: mode,
+                        showSettings: $showSettings,
+                        showPair: $showPair,
+                        showSessions: $showSessions
+                    )
 
                     if mode != .folded {
                         TabStripView(onNewBrowser: { showBrowserPrompt = true })
+                    }
+
+                    if model.activeTab != nil, let issue = statusIssue {
+                        statusBanner(issue)
                     }
 
                     content(mode: mode, size: proxy.size)
@@ -45,8 +56,17 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.handleScenePhase(phase)
         }
+        .onOpenURL { url in
+            Task { await model.handle(url: url) }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showPair) {
+            PairServerSheet()
+        }
+        .sheet(isPresented: $showSessions) {
+            SessionsSheet()
         }
         .sheet(isPresented: $showBrowserPrompt) {
             NewBrowserSheet(url: $newBrowserURL) {
@@ -152,10 +172,122 @@ struct RootView: View {
         .background(OCTheme.canvas)
     }
 
+    /// Aviso de conexión sobre el contenido: lo último que falló, o el estado
+    /// del servidor. Se puede reintentar o descartar sin abrir Ajustes.
+    private var statusIssue: String? {
+        if let error = model.lastError {
+            return error
+        }
+        if case .failed(let message) = model.connection {
+            return message
+        }
+        return nil
+    }
+
+    private func statusBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            OCStatusDot(color: OCTheme.amber, size: 4)
+
+            Text(text)
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textSecondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("Reintentar") {
+                Task {
+                    model.dismissError()
+                    await model.connect()
+                }
+            }
+            .buttonStyle(OCGhostButtonStyle())
+
+            Button {
+                model.dismissError()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(OCTheme.textMuted)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(OCTheme.surface)
+        .overlay(alignment: .bottom) { OCDivider() }
+    }
+
+    // MARK: - Pantalla sin pestañas
+
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 14) {
             OCMark(size: 26)
 
+            if model.activeServerID == nil {
+                welcome
+            } else {
+                readyState
+            }
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(OCTheme.canvas)
+    }
+
+    /// Primer uso: no hay servidor guardado, así que lo primero es emparejarlo.
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Conecta tu OpenCode")
+                .font(OCTheme.mono(22))
+                .foregroundStyle(OCTheme.textBright)
+
+            Text("Escanea el código QR que muestra tu ordenador o pega su enlace. La app guarda la dirección y la contraseña en el Llavero.")
+                .font(OCTheme.mono(13))
+                .foregroundStyle(OCTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button("Escanear QR del servidor") {
+                showPair = true
+            }
+            .buttonStyle(OCPrimaryButtonStyle(fullWidth: true))
+
+            VStack(alignment: .leading, spacing: 8) {
+                OCEyebrow(text: "En tu ordenador")
+
+                Text("opencode serve --hostname 0.0.0.0 --port 4096")
+                    .font(OCTheme.mono(11))
+                    .foregroundStyle(OCTheme.textPrimary)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                            .fill(OCTheme.surfaceRaised)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                            .stroke(OCTheme.borderSoft, lineWidth: 1)
+                    )
+
+                Text("En el ordenador, el script pair-qr.sh del repositorio muestra el QR de emparejamiento. También puedes compartir el QR desde otro iPhone que ya use la app.")
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 6)
+
+            Button("Escribir los datos a mano") {
+                showPair = true
+            }
+            .buttonStyle(OCGhostButtonStyle())
+        }
+    }
+
+    /// Servidor listo y sin pestañas abiertas: punto de partida para trabajar.
+    private var readyState: some View {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Sin pestañas")
                 .font(OCTheme.mono(22, weight: .regular))
                 .foregroundStyle(OCTheme.textBright)
@@ -166,17 +298,49 @@ struct RootView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if case .failed(let message) = model.connection {
-                Text(message)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(message)
+                        .font(OCTheme.mono(11))
+                        .foregroundStyle(OCTheme.amber)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button("Reintentar") {
+                        Task { await model.connect() }
+                    }
+                    .buttonStyle(OCSecondaryButtonStyle())
+                }
+            }
+
+            if let error = model.lastError {
+                Text(error)
                     .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer()
+            VStack(alignment: .leading, spacing: 8) {
+                Button("Nueva sesión") {
+                    Task { await model.newChat() }
+                }
+                .buttonStyle(OCPrimaryButtonStyle(fullWidth: true))
+
+                Button("Sesiones del servidor") {
+                    showSessions = true
+                }
+                .buttonStyle(OCSecondaryButtonStyle())
+
+                Button("Nueva terminal") {
+                    Task { await model.newTerminal() }
+                }
+                .buttonStyle(OCGhostButtonStyle())
+
+                Button("Nuevo navegador") {
+                    showBrowserPrompt = true
+                }
+                .buttonStyle(OCGhostButtonStyle())
+            }
+            .padding(.top, 6)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(OCTheme.canvas)
     }
 }
 
@@ -221,6 +385,8 @@ private struct TopBar: View {
 
     let mode: LayoutMode
     @Binding var showSettings: Bool
+    @Binding var showPair: Bool
+    @Binding var showSessions: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -242,17 +408,21 @@ private struct TopBar: View {
 
             Spacer()
 
-            HStack(spacing: 4) {
-                OCStatusDot(color: model.connection.tint, size: 4)
-                Text(connectionShort)
-                    .font(OCTheme.mono(10))
-                    .foregroundStyle(OCTheme.textMuted)
-                    .lineLimit(1)
-            }
+            serverMenu
 
             if mode == .open {
                 splitMenu
             }
+
+            Button {
+                showSessions = true
+            } label: {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(OCTheme.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.activeServerID == nil)
 
             Button {
                 Task { await model.connect() }
@@ -280,16 +450,47 @@ private struct TopBar: View {
         }
     }
 
-    private var connectionShort: String {
-        switch model.connection {
-        case .connected:
-            return "connected"
-        case .connecting:
-            return "connecting"
-        case .failed:
-            return "offline"
-        case .unknown:
-            return "idle"
+    /// Nombre del servidor activo y estado de la conexión. Un toque permite
+    /// cambiar de servidor o añadir otro con QR.
+    private var serverMenu: some View {
+        Menu {
+            ForEach(model.servers) { server in
+                Button {
+                    guard server.id != model.activeServerID else { return }
+                    Haptics.selection()
+                    Task { await model.switchServer(to: server.id) }
+                } label: {
+                    Label(
+                        server.displayName,
+                        systemImage: server.id == model.activeServerID ? "checkmark" : "server.rack"
+                    )
+                }
+            }
+
+            if !model.servers.isEmpty {
+                Divider()
+            }
+
+            Button {
+                showPair = true
+            } label: {
+                Label("Añadir servidor con QR", systemImage: "qrcode.viewfinder")
+            }
+
+            Button {
+                showSettings = true
+            } label: {
+                Label("Ajustes del servidor", systemImage: "slider.horizontal.3")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                OCStatusDot(color: model.connection.tint, size: 4)
+                Text(model.activeBookmark?.displayName ?? "Sin servidor")
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textMuted)
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .leading)
+            }
         }
     }
 

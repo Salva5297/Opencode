@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ChatPane: View {
     @EnvironmentObject private var app: AppModel
@@ -71,6 +72,9 @@ struct ChatPane: View {
                         .id("bottom")
                 }
                 .padding(14)
+            }
+            .refreshable {
+                await app.reloadChat(chat.sessionID)
             }
             .onChange(of: chat.messages.last?.id) { _, _ in
                 withAnimation {
@@ -219,6 +223,14 @@ struct ChatMessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
         .overlay(border)
+        .contextMenu {
+            Button {
+                UIPasteboard.general.string = message.text
+                Haptics.tap()
+            } label: {
+                Label("Copiar", systemImage: "doc.on.doc")
+            }
+        }
     }
 
     private var roleLabel: String {

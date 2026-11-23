@@ -16,6 +16,13 @@ con moderación. El icono es el avatar oficial de OpenCode.
 > Estas imágenes son las vistas de la interfaz incluidas en el repositorio y
 > reproducen el diseño implementado. La app se compila y se ejecuta en el
 > simulador desde este chat o en tu iPhone con el enlace de instalación.
+>
+> Las pantallas de emparejamiento y sesiones son representaciones del diseño,
+> no capturas del dispositivo.
+
+| Emparejar con QR | Sesiones del servidor |
+| --- | --- |
+| ![Escáner de emparejamiento](Docs/screenshots/pairing.svg) | ![Sesiones del servidor](Docs/screenshots/sessions.svg) |
 
 ## Requisitos
 
@@ -44,12 +51,17 @@ equipo en *Signing & Capabilities* (el bundle id es `com.salva.Opencode`).
 
 Al abrir la app por primera vez:
 
-1. Toca el icono de ajustes en la barra superior.
-2. Escribe la URL del servidor, por ejemplo `http://192.168.1.10:4096`, y su
-   contraseña si la tiene.
-3. Opcionalmente indica una carpeta por defecto para sesiones y terminales.
-4. Pulsa **Probar conexión** y luego **Guardar y reconectar**.
-5. Vuelve a la app y abre tu primera pestaña con el botón **+**.
+1. En el ordenador, arranca el servidor con `opencode serve` (ver arriba) y
+   muestra el QR de emparejamiento con `sh Docs/scripts/pair-qr.sh`. Necesita
+   `qrencode` (`brew install qrencode`); sin él, el script imprime el enlace.
+2. En el iPhone, toca **Escanear QR del servidor** y apunta la cámara al QR. La
+   app muestra el servidor encontrado: confirma con **Añadir y conectar**.
+3. Si no puedes escanear, pega el enlace `opencode://pair…` con **Pegar enlace**,
+   sube una foto del QR con **Desde foto** o escribe los datos con **Manual**.
+4. Abre tu primera sesión con **Nueva sesión** o elige una existente en
+   **Sesiones del servidor**.
+
+Cualquier servidor también puede añadirse a mano desde *Ajustes*.
 
 La contraseña se guarda en el Llavero del iPhone, nunca en claro.
 
@@ -69,6 +81,29 @@ abiertas con un punto de estado y, si procede, el número de mensajes sin leer.
   abajo.
 - Cerrar una pestaña no cierra la sesión ni mata la terminal. **Cerrar y
   terminar** sí llama a `DELETE /api/pty/{id}`.
+
+### Servidores
+
+- Puedes guardar varios ordenadores. El nombre del servidor activo aparece en la
+  barra superior: toca para cambiar de servidor o añadir otro.
+- Cada servidor conserva sus propias pestañas y su contraseña (en el Llavero).
+  Al cambiar de servidor se guardan las pestañas del anterior y se restauran las
+  del nuevo.
+- **Compartir QR** (en *Ajustes → Servidores*) muestra el QR del servidor activo
+  para añadirlo en otro iPhone. Puedes dejar la contraseña fuera del código.
+- Mantén pulsado un servidor en *Ajustes* para olvidarlo.
+
+Formatos de QR aceptados: un enlace `opencode://pair?url=…&password=…`, la
+dirección sola (`192.168.1.10:4096`), un JSON con `url`, `user` y `password`, o
+el texto que imprime `opencode serve`. Si escaneas el enlace con la cámara del
+iPhone, iOS ofrece abrir OpenCode y el servidor queda registrado.
+
+### Sesiones
+
+- **Sesiones del servidor** (icono de lista en la barra superior) reabre las
+  sesiones que ya existen en el ordenador. Si una ya tiene pestaña, se enfoca.
+- Arrastra hacia abajo en un chat para recargarlo desde el servidor.
+- Mantén pulsado un mensaje para copiarlo.
 
 ### Chat
 
@@ -96,7 +131,9 @@ La terminal es un PTY real del servidor, en la carpeta que elijas.
 - Al volver a abrir la app se reconstruyen los PTY del servidor y las terminales
   que terminaron muestran su código de salida.
 - La barra de teclas sobre el teclado envía `Esc`, `Tab`, `Ctrl+C`, `Ctrl+D`,
-  `Ctrl+Z`, `Ctrl+L`, `Cmd+K`, flechas e Intro.
+  `Ctrl+Z`, `Ctrl+L`, `Cmd+K`, flechas, Intro y **Pegar**.
+- Cuando el proceso termina, la pestaña muestra su código de salida y ofrece
+  **Nueva terminal** en la misma carpeta.
 
 ### Navegador
 
@@ -141,33 +178,36 @@ navegador `⌘`+letra sigue yendo al sistema.
 
 ### Ajustes
 
-- URL, usuario y contraseña del servidor.
+- Servidores guardados: añadir con QR, compartir QR y olvidar.
+- URL, usuario y contraseña del servidor activo.
 - Carpeta por defecto para sesiones y terminales.
 - Probar conexión y versión del servidor.
 - Lista de atajos.
 - **Comprobaciones internas**: pruebas de la lógica pura (serialización de
-  pestañas, enrutado por `sessionID`, tabla de teclas, URL del navegador y
-  parser de mensajes).
+  pestañas, enrutado por `sessionID`, tabla de teclas, URL del navegador, parser
+  de mensajes, códigos QR y servidores guardados).
 
 ## Arquitectura
 
 ```
 Opencode/
-  Models/       Tab, ajustes, mensajes de chat, PTY y persistencia del espacio de trabajo
+  Models/       Tab, ajustes, servidores emparejados, mensajes de chat y PTY
   Networking/   Cliente HTTP/SSE, WebSocket de PTY y Llavero
-  Store/        AppModel (pestañas, eventos, refrescos) y persistencia
+  Store/        AppModel (servidores, pestañas, eventos) y espacios de trabajo
   Chat/         Modelo y vista de la pestaña de chat
   Terminal/     Tabla de teclas, sesión PTY y vista SwiftTerm
   Browser/      WKWebView, barra de dirección y validación de URL
-  Views/        Raíz adaptativa, barra de pestañas y ajustes
-  Support/      JSON genérico, tema visual (OCTheme) y comprobaciones internas
+  Views/        Raíz adaptativa, pestañas, ajustes, emparejamiento QR y sesiones
+  Support/      JSON genérico, tema, háptica, reglas de direcciones y comprobaciones
 Docs/
   screenshots/  Vistas de la interfaz usadas en este README
+  scripts/      pair-qr.sh: QR de emparejamiento en la terminal del ordenador
+  selfcheck/    Arranque de las comprobaciones internas fuera de la app
 ```
 
 Supuestos de la API:
 
-- Endpoints de OpenCode v2: `/api/info`, `/api/session`,
+- Endpoints de OpenCode v2: `/api/info`, `/api/session` (crear y listar),
   `/api/session/{id}/prompt`, `/api/session/{id}/message`, `/api/event`,
   `/api/pty`, `/api/pty/{id}/connect`, `/api/session/{id}/permission`.
 - La ubicación viaja como `location[directory]=…`; las respuestas de PTY vienen
@@ -181,8 +221,11 @@ Supuestos de la API:
 
 En **Ajustes → Comprobaciones internas** se ejecutan las pruebas de la lógica
 pura: serialización de pestañas y del espacio de trabajo, enrutado de eventos por
-`sessionID`, tabla de teclas, validación de URL del navegador y parser de
-mensajes.
+`sessionID`, tabla de teclas, validación de URL del navegador, parser de
+mensajes, lectura de códigos QR y servidores guardados.
+
+Las mismas comprobaciones pueden ejecutarse fuera de la app con
+`Docs/selfcheck/main.swift` (el comando de compilación está en ese archivo).
 
 El proyecto usa un único target de app (desde aquí no se pueden añadir targets de
 test), así que no hay target de tests unitarios ni configuración de CI en este
@@ -192,9 +235,13 @@ necesita un iPhone plegable físico.
 ## Limitaciones conocidas
 
 - Sin proxy de puertos: la URL del navegador se escribe a mano.
-- Las pestañas se guardan en el dispositivo; el estado de chats y terminales vive
-  en el servidor.
+- Cada servidor guarda sus propias pestañas en el dispositivo; el estado de
+  chats y terminales vive en el servidor.
 - El panel dividido y la pestaña inferior se guardan como preferencia, pero la
   postura exacta del plegable se aproxima por el ancho disponible.
+- El QR de emparejamiento lo genera el ordenador (`Docs/scripts/pair-qr.sh`) o
+  otro iPhone con la app; `opencode serve` no lo imprime por sí mismo.
+- La cámara del simulador no lee QR: en el simulador usa **Manual**, **Pegar
+  enlace** o **Desde foto**.
 - El PTY persistente de sesión (`/api/experimental/session/{id}/terminal`) queda
   fuera de esta versión por ser experimental.

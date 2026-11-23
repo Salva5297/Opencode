@@ -5,6 +5,7 @@ import UIKit
 /// Botones de teclas para cuando no hay teclado físico, y puente para que
 /// Cmd/Ctrl+tecla en un teclado Mac lleguen al PTY de la pestaña activa.
 struct TerminalPane: View {
+    @EnvironmentObject private var app: AppModel
     @ObservedObject var session: TerminalSession
 
     var body: some View {
@@ -22,8 +23,33 @@ struct TerminalPane: View {
                     .background(OCTheme.canvas)
             }
 
+            if !session.status.isLive {
+                finishedBar
+            }
+
             TerminalAccessoryBar(session: session)
         }
+    }
+
+    /// Cuando el PTY termina no hay nada que reconectar: se ofrece abrir otra
+    /// terminal en la misma carpeta.
+    private var finishedBar: some View {
+        HStack(spacing: 8) {
+            Text(session.status.label)
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textMuted)
+
+            Spacer()
+
+            Button("Nueva terminal") {
+                Task { await app.newTerminal(cwd: session.cwd) }
+            }
+            .buttonStyle(OCGhostButtonStyle())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(OCTheme.canvas)
+        .overlay(alignment: .top) { OCDivider() }
     }
 }
 
@@ -172,6 +198,11 @@ struct TerminalAccessoryBar: View {
                 keyButton("↓") { session.send(Data("\u{1B}[B".utf8)) }
                 keyButton("→") { session.send(Data("\u{1B}[C".utf8)) }
                 keyButton("Intro") { session.send(Data("\r".utf8)) }
+                keyButton("Pegar") {
+                    if let text = UIPasteboard.general.string, !text.isEmpty {
+                        session.send(Data(text.utf8))
+                    }
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

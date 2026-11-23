@@ -84,6 +84,48 @@ enum SelfCheck {
                 """.utf8)
                 let messages = ChatMessageParser.messages(from: data)
                 return messages.count == 1 && messages[0].text == "uno\n\ndos"
+            },
+            check("QR: enlace opencode://pair") {
+                let pairing = ServerPairing.parse("opencode://pair?url=http%3A%2F%2F192.168.1.10%3A4096&password=secreto")
+                return pairing?.baseURL == "http://192.168.1.10:4096" && pairing?.password == "secreto"
+            },
+            check("QR: JSON con usuario y contraseña") {
+                let pairing = ServerPairing.parse(#"{"url":"https://mac.local:4096","user":"ana","password":"x"}"#)
+                return pairing?.baseURL == "https://mac.local:4096" && pairing?.username == "ana"
+            },
+            check("QR: solo la dirección") {
+                ServerPairing.parse("192.168.1.10:4096")?.baseURL == "http://192.168.1.10:4096"
+            },
+            check("QR: texto de opencode serve") {
+                ServerPairing.parse("Listening on http://127.0.0.1:4096")?.baseURL == "http://127.0.0.1:4096"
+            },
+            check("QR: texto ajeno se descarta") {
+                ServerPairing.parse("hola, esto no es un servidor") == nil
+            },
+            check("QR: el enlace para compartir vuelve idéntico") {
+                let original = ServerPairing(
+                    baseURL: "http://10.0.0.2:4096",
+                    username: "ana",
+                    password: "a b&c",
+                    directory: "/Users/ana/proyecto",
+                    name: "Mac"
+                )
+                return ServerPairing.parse(original.encoded) == original
+            },
+            check("Dirección de servidor: sin barra final") {
+                ServerPairing.normalizedBaseURL("http://10.0.0.2:4096/") == "http://10.0.0.2:4096"
+            },
+            check("Dirección de servidor: rechaza ftp") {
+                ServerPairing.normalizedBaseURL("ftp://10.0.0.2") == nil
+            },
+            check("Navegador: host con puerto sin esquema") {
+                BrowserURL.normalize("localhost:3000")?.absoluteString == "http://localhost:3000"
+            },
+            check("Servidores guardados: ida y vuelta") {
+                let bookmark = ServerBookmark(name: "Mac", baseURL: "http://10.0.0.2:4096")
+                let data = try JSONEncoder().encode([bookmark])
+                let decoded = try JSONDecoder().decode([ServerBookmark].self, from: data)
+                return decoded == [bookmark]
             }
         ]
     }

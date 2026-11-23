@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
     @Published var lastError: String?
     @Published var serverVersion: String?
     @Published var isBootstrapped = false
+    @Published var servers: [ServerBookmark] = []
+    @Published var activeServerID: UUID?
 
     private var eventStream: EventStream?
     private var refreshTasks: [String: Task<Void, Never>] = [:]
@@ -89,12 +91,62 @@ final class AppModel: ObservableObject {
     private var pendingReconnect = false
 
     init() {
-        self.settings = SettingsStorage.load() ?? ConnectionSettings()
-        self.password = Keychain.load()
+        var bookmarks = ServerBookmarksStorage.load()
+        var activeID = ServerBookmarksStorage.loadActiveID()
+
+        // Las versiones anteriores guardaban un único servidor: se convierte en
+        // el primer marcador, conservando su contraseña y sus pestañas.
+        if !ServerBookmarksStorage.hasStored(), let legacy = SettingsStorage.load() {
+            let bookmark = ServerBookmark(
+                baseURL: legacy.baseURL,
+                username: legacy.username,
+                defaultDirectory: legacy.defaultDirectory
+            )
+            Keychain.save(Keychain.load(), account: bookmark.keychainAccount)
+            if let state = WorkspaceStorage.load() {
+                WorkspaceStorage.save(state, for: bookmark.id)
+            }
+            bookmarks = [bookmark]
+            activeID = bookmark.id
+            ServerBookmarksStorage.save(bookmarks)
+            ServerBookmarksStorage.saveActiveID(activeID)
+        }
+
+        if !bookmarks.contains(where: { $0.id == activeID }) {
+            activeID = bookmarks.first?.id
+        }
+        let active = bookmarks.first { $0.id == activeID }
+
+        self.servers = bookmarks
+        self.activeServerID = activeID
+        self.settings = active?.connectionSettings ?? ConnectionSettings()
+        self.password = active.map { Keychain.load(account: $0.keychainAccount) } ?? ""
     }
 
     var client: OpenCodeClient? {
-        OpenCodeClient(settings: settings, password: password)
+        guard activeServerID != nil else { return nil }
+        return OpenCodeClient(settings: settings, password: password)
+    }
+
+    var activeBookmark: ServerBookmark? {
+        servers.first { $0.id == activeServerID }
+    }
+
+    /// Lo necesario para emparejar otro dispositivo con el servidor activo.
+    var activePairing: ServerPairing? {
+        guard let bookmark = activeBookmark,
+              let base = ServerPairing.normalizedBaseURL(settings.baseURL)
+        else {
+            return nil
+        }
+
+        return ServerPairing(
+            baseURL: base,
+            username: settings.username,
+            password: password,
+            directory: settings.defaultDirectory,
+            name: bookmark.name
+        )
     }
 
     var activeTab: TabItem? {
@@ -118,17 +170,7 @@ final class AppModel: ObservableObject {
         guard !hasLoadedWorkspace else { return }
         hasLoadedWorkspace = true
 
-        if let state = WorkspaceStorage.load() {
-            tabs = state.tabs
-            activeTabID = state.activeTabID ?? state.tabs.first?.id
-            splitTabID = state.splitTabID
-            bottomTabID = state.bottomTabID
-        }
-
-        for item in tabs {
-            ensureReady(item)
-        }
-
+        loadWorkspace()
         await connect()
         isBootstrapped = true
     }
@@ -148,8 +190,10 @@ final class AppModel: ObservableObject {
     }
 
     func connect() async {
-        guard let client else {
-            connection = .failed("Configura la URL del servidor en Ajustes.")
+        guard activeServerID != nil, let client else {
+            connection = activeServerID == nil
+                ? .unknown
+                : .failed("La dirección del servidor no es válida. Revísala en Ajustes.")
             return
         }
 
@@ -158,6 +202,8 @@ final class AppModel: ObservableObject {
         do {
             let info = try await client.serverInfo()
             serverVersion = info["version"]?.stringValue
+            let version = serverVersion
+            updateActiveBookmark { $0.serverVersion = version }
             connection = .connected
             lastError = nil
         } catch {
@@ -175,7 +221,31 @@ final class AppModel: ObservableObject {
         settings = newSettings
         password = newPassword
         SettingsStorage.save(newSettings)
-        Keychain.save(newPassword)
+
+        // Sin ningún servidor guardado, el formulario crea el primero.
+        guard activeServerID != nil else {
+            guard let pairing = ServerPairing.manual(
+                url: newSettings.baseURL,
+                username: newSettings.username,
+                password: newPassword,
+                directory: newSettings.defaultDirectory
+            ) else {
+                connection = .failed("La dirección del servidor no es válida.")
+                return
+            }
+            await addServer(pairing)
+            return
+        }
+
+        let normalized = ServerPairing.normalizedBaseURL(newSettings.baseURL) ?? newSettings.baseURL
+        updateActiveBookmark { bookmark in
+            bookmark.baseURL = normalized
+            bookmark.username = newSettings.username
+            bookmark.defaultDirectory = newSettings.defaultDirectory
+        }
+        if let bookmark = activeBookmark {
+            Keychain.save(newPassword, account: bookmark.keychainAccount)
+        }
 
         guard changed else { return }
 
@@ -838,15 +908,196 @@ final class AppModel: ObservableObject {
         await chat.reply(permission: permission, reply: reply, client: client)
     }
 
+    // MARK: - Sesiones
+
+    /// Abre una sesión que ya existe en el servidor, o enfoca su pestaña si ya está abierta.
+    func openChat(_ session: ServerSession) {
+        if let existing = tabs.first(where: { $0.tab.chatSessionID == session.id }) {
+            selectTab(existing.id)
+            return
+        }
+
+        let chat = ChatSessionModel(sessionID: session.id, title: session.title)
+        chats[session.id] = chat
+        chat.onTitleChange = { [weak self] title in
+            self?.applyChatTitle(title, sessionID: session.id)
+        }
+
+        addsTab(TabItem(tab: .chat(sessionID: session.id)))
+    }
+
+    /// Recarga un chat desde el servidor (tirar hacia abajo en la pestaña).
+    func reloadChat(_ sessionID: String) async {
+        guard let client, let chat = chats[sessionID] else { return }
+
+        await chat.refresh(client: client)
+        await chat.refreshPermissions(client: client)
+    }
+
+    func dismissError() {
+        lastError = nil
+    }
+
+    // MARK: - Servidores
+
+    /// Pasa a otro servidor: guarda las pestañas del actual, cierra sus
+    /// conexiones y restaura las pestañas del nuevo.
+    func switchServer(to id: UUID) async {
+        guard let bookmark = servers.first(where: { $0.id == id }) else { return }
+
+        persist()
+        tearDownRuntime()
+
+        activeServerID = id
+        ServerBookmarksStorage.saveActiveID(id)
+        settings = bookmark.connectionSettings
+        password = Keychain.load(account: bookmark.keychainAccount)
+        SettingsStorage.save(settings)
+        updateBookmark(id) { $0.lastUsed = Date() }
+
+        loadWorkspace()
+        await connect()
+    }
+
+    /// Añade un servidor leído de un QR o del formulario, o actualiza el que ya
+    /// existe con la misma dirección y usuario, y se conecta a él.
+    func addServer(_ pairing: ServerPairing) async {
+        let id: UUID
+
+        if let existing = servers.first(where: {
+            $0.baseURL == pairing.baseURL && $0.username == pairing.username
+        }) {
+            id = existing.id
+            updateBookmark(id) { bookmark in
+                if !pairing.name.isEmpty {
+                    bookmark.name = pairing.name
+                }
+                bookmark.defaultDirectory = pairing.directory
+            }
+        } else {
+            let bookmark = ServerBookmark(
+                name: pairing.name,
+                baseURL: pairing.baseURL,
+                username: pairing.username,
+                defaultDirectory: pairing.directory
+            )
+            servers.append(bookmark)
+            ServerBookmarksStorage.save(servers)
+            id = bookmark.id
+        }
+
+        // Un QR sin contraseña no borra la que ya estaba guardada.
+        if let bookmark = servers.first(where: { $0.id == id }), pairing.hasPassword {
+            Keychain.save(pairing.password, account: bookmark.keychainAccount)
+        }
+
+        await switchServer(to: id)
+    }
+
+    /// Olvida un servidor: borra su contraseña y su espacio de trabajo.
+    func removeServer(_ id: UUID) async {
+        guard let bookmark = servers.first(where: { $0.id == id }) else { return }
+
+        Keychain.delete(account: bookmark.keychainAccount)
+        WorkspaceStorage.remove(for: id)
+        servers.removeAll { $0.id == id }
+        ServerBookmarksStorage.save(servers)
+
+        guard activeServerID == id else { return }
+
+        tearDownRuntime()
+        activeServerID = nil
+        ServerBookmarksStorage.saveActiveID(nil)
+
+        if let next = servers.first {
+            await switchServer(to: next.id)
+        } else {
+            settings = ConnectionSettings()
+            password = ""
+            connection = .unknown
+        }
+    }
+
+    /// Enlace `opencode://pair…` abierto desde la cámara del iPhone o desde
+    /// otra app: se registra el servidor directamente.
+    func handle(url: URL) async {
+        guard let pairing = ServerPairing.parse(url.absoluteString) else {
+            lastError = "El enlace no es de OpenCode."
+            return
+        }
+
+        await addServer(pairing)
+
+        if case .connected = connection {
+            Haptics.success()
+        }
+    }
+
+    private func updateActiveBookmark(_ change: (inout ServerBookmark) -> Void) {
+        guard let activeServerID else { return }
+        updateBookmark(activeServerID, change)
+    }
+
+    private func updateBookmark(_ id: UUID, _ change: (inout ServerBookmark) -> Void) {
+        guard let index = servers.firstIndex(where: { $0.id == id }) else { return }
+        change(&servers[index])
+        ServerBookmarksStorage.save(servers)
+    }
+
+    /// Cierra todo lo que depende del servidor anterior antes de cambiar.
+    private func tearDownRuntime() {
+        eventStream?.stop()
+        eventStream = nil
+        eventsConnected = false
+
+        for task in refreshTasks.values {
+            task.cancel()
+        }
+        refreshTasks = [:]
+
+        for session in terminals.values {
+            session.disconnect()
+        }
+        terminals = [:]
+        chats = [:]
+        browsers = [:]
+
+        tabs = []
+        activeTabID = nil
+        splitTabID = nil
+        bottomTabID = nil
+        serverVersion = nil
+        lastError = nil
+    }
+
+    private func loadWorkspace() {
+        let state = WorkspaceStorage.load(for: activeServerID)
+        tabs = state?.tabs ?? []
+        activeTabID = existingTabID(state?.activeTabID) ?? tabs.first?.id
+        splitTabID = existingTabID(state?.splitTabID)
+        bottomTabID = existingTabID(state?.bottomTabID)
+
+        for item in tabs {
+            ensureReady(item)
+        }
+    }
+
+    private func existingTabID(_ id: UUID?) -> UUID? {
+        guard let id, tabs.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
+
     // MARK: - Persistencia
 
     private func persist() {
+        guard let activeServerID else { return }
+
         let state = WorkspaceState(
             tabs: tabs,
             activeTabID: activeTabID,
             splitTabID: splitTabID,
             bottomTabID: bottomTabID
         )
-        WorkspaceStorage.save(state)
+        WorkspaceStorage.save(state, for: activeServerID)
     }
 }
