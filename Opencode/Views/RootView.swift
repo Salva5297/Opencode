@@ -1,11 +1,23 @@
 import SwiftUI
+import UIKit
+
+/// Secciones de la app. Viven en una `TabView` nativa: en el iPhone Duo el
+/// sistema coloca esa barra en el rail vertical de la derecha, debajo de la
+/// hora, el Wi-Fi, la cobertura y la batería. Las acciones de cada sección se
+/// declaran con `.toolbar`, así que también suben al rail; el chrome propio
+/// (la tira de pestañas de sesiones) nunca se mueve.
+enum RootSection: Hashable {
+    case work
+    case files
+    case server
+    case settings
+}
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var showSettings = false
     @State private var showPair = false
     @State private var showSessions = false
     @State private var showBrowserPrompt = false
@@ -15,33 +27,27 @@ struct RootView: View {
         GeometryReader { proxy in
             let mode = LayoutMode.resolve(width: proxy.size.width, sizeClass: sizeClass)
 
-            ZStack {
-                OCTheme.canvas
-                    .ignoresSafeArea()
+            TabView(selection: $model.activeSection) {
+                SwiftUI.Tab(model.t("Sesión", "Session"), systemImage: "bubble.left.and.text.bubble.right", value: RootSection.work) {
+                    sessionSection(mode: mode, size: proxy.size)
+                }
 
-                VStack(spacing: 0) {
-                    TopBar(
-                        mode: mode,
-                        showSettings: $showSettings,
-                        showPair: $showPair,
-                        showSessions: $showSessions
+                SwiftUI.Tab(model.t("Archivos", "Files"), systemImage: "folder", value: RootSection.files) {
+                    FilesPane()
+                }
+
+                SwiftUI.Tab(model.t("Servidor", "Server"), systemImage: "network", value: RootSection.server) {
+                    ServerPane(
+                        onPair: { showPair = true },
+                        onSettings: { model.activeSection = .settings }
                     )
+                }
 
-                    if mode != .folded {
-                        TabStripView(onNewBrowser: { showBrowserPrompt = true })
-                    }
-
-                    if model.activeTab != nil, let issue = statusIssue {
-                        statusBanner(issue)
-                    }
-
-                    content(mode: mode, size: proxy.size)
-
-                    if mode == .folded {
-                        TabStripView(compact: true, onNewBrowser: { showBrowserPrompt = true })
-                    }
+                SwiftUI.Tab(model.t("Ajustes", "Settings"), systemImage: "slider.horizontal.3", value: RootSection.settings) {
+                    SettingsView(embedded: true)
                 }
             }
+            .duoSidebarTabBar()
             .onChange(of: mode) { _, newMode in
                 if newMode == .semiOpen {
                     model.chooseBottomCompanionIfNeeded()
@@ -53,14 +59,15 @@ struct RootView: View {
                 }
             }
         }
+        // Un toque en cualquier sitio que no reciba teclado (ni un campo de
+        // texto ni la terminal) cierra el teclado. Vive aquí, en la raíz, para
+        // que esté instalado siempre, también sobre la barra de navegación.
+        .tapOutsideDismissesKeyboard()
         .onChange(of: scenePhase) { _, phase in
             model.handleScenePhase(phase)
         }
         .onOpenURL { url in
             Task { await model.handle(url: url) }
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
         }
         .sheet(isPresented: $showPair) {
             PairServerSheet()
@@ -85,6 +92,64 @@ struct RootView: View {
                 .opacity(0.01)
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// Columna principal: la barra de navegación del sistema lleva el título y
+    /// las acciones; debajo van la tira de pestañas de sesiones y el contenido.
+    @ViewBuilder
+    private func sessionSection(mode: LayoutMode, size: CGSize) -> some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if mode != .folded {
+                    TabStripView(onNewBrowser: { showBrowserPrompt = true })
+                        .dismissAllKeyboardsOnTap()
+                }
+
+                if model.activeTab != nil, let issue = statusIssue {
+                    statusBanner(issue)
+                }
+
+                content(mode: mode, size: size)
+
+                if mode == .folded {
+                    TabStripView(compact: true, onNewBrowser: { showBrowserPrompt = true })
+                        .dismissAllKeyboardsOnTap()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(OCTheme.canvas)
+            .navigationTitle("opencode")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // La barra vertical del Duo coloca estos items bajo los
+                // indicadores de estado. Todos van en el grupo principal y
+                // llevan símbolo y título: el sistema usa el símbolo en el
+                // rail y el título en los menús de desbordamiento.
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    serverMenu
+
+                    Button {
+                        showSessions = true
+                    } label: {
+                        Label(model.t("Sesiones", "Sessions"), systemImage: "list.bullet")
+                    }
+                    .disabled(model.activeServerID == nil)
+
+                    Button {
+                        Task { await model.connect() }
+                    } label: {
+                        Label(model.t("Reconectar", "Reconnect"), systemImage: "arrow.clockwise")
+                    }
+
+                    if mode == .open {
+                        splitMenu
+                    }
+                }
+            }
+            .toolbarBackground(OCTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+        }
     }
 
     @ViewBuilder
@@ -159,6 +224,15 @@ struct RootView: View {
                 loading
                     .onAppear { model.ensureReady(item) }
             }
+
+        case .file:
+            if let document = model.files[item.id] {
+                FilePane(document: document)
+                    .onAppear { model.ensureReady(item) }
+            } else {
+                loading
+                    .onAppear { model.ensureReady(item) }
+            }
         }
     }
 
@@ -191,7 +265,7 @@ struct RootView: View {
             Text(text)
                 .font(OCTheme.mono(10))
                 .foregroundStyle(OCTheme.textSecondary)
-                .lineLimit(1)
+                .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Reintentar") {
@@ -215,6 +289,81 @@ struct RootView: View {
         .padding(.vertical, 6)
         .background(OCTheme.surface)
         .overlay(alignment: .bottom) { OCDivider() }
+    }
+
+    // MARK: - Menús de la barra superior
+
+    /// Nombre del servidor activo y estado de la conexión. Un toque permite
+    /// cambiar de servidor o añadir otro con QR. Al ser un `Label` (símbolo y
+    /// texto), en el rail vertical queda solo el símbolo.
+    private var serverMenu: some View {
+        Menu {
+            ForEach(model.servers) { server in
+                Button {
+                    guard server.id != model.activeServerID else { return }
+                    Haptics.selection()
+                    Task { await model.switchServer(to: server.id) }
+                } label: {
+                    Label(
+                        server.displayName,
+                        systemImage: server.id == model.activeServerID ? "checkmark" : "server.rack"
+                    )
+                }
+            }
+
+            if !model.servers.isEmpty {
+                Divider()
+            }
+
+            Button {
+                showPair = true
+            } label: {
+                Label("Añadir servidor con QR", systemImage: "qrcode.viewfinder")
+            }
+
+            Button {
+                model.activeSection = .settings
+            } label: {
+                Label("Ajustes del servidor", systemImage: "slider.horizontal.3")
+            }
+        } label: {
+            Label(
+                model.activeBookmark?.displayName ?? "Sin servidor",
+                systemImage: connectionSymbol
+            )
+        }
+    }
+
+    private var connectionSymbol: String {
+        switch model.connection {
+        case .connected:
+            return "checkmark.circle"
+        case .connecting:
+            return "arrow.triangle.2.circlepath"
+        case .failed:
+            return "exclamationmark.triangle"
+        case .unknown:
+            return "server.rack"
+        }
+    }
+
+    private var splitMenu: some View {
+        Menu {
+            Button("Sin panel dividido") {
+                model.setSplit(nil)
+            }
+
+            ForEach(model.tabs.filter { $0.id != model.activeTabID }) { item in
+                Button(model.title(for: item)) {
+                    model.setSplit(item.id)
+                }
+            }
+        } label: {
+            Label(
+                "Panel",
+                systemImage: model.splitCompanion == nil ? "rectangle" : "rectangle.split.2x1"
+            )
+        }
     }
 
     // MARK: - Pantalla sin pestañas
@@ -247,6 +396,8 @@ struct RootView: View {
                 .font(OCTheme.mono(13))
                 .foregroundStyle(OCTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            TailscaleStatusRow()
 
             Button("Escanear QR del servidor") {
                 showPair = true
@@ -288,11 +439,11 @@ struct RootView: View {
     /// Servidor listo y sin pestañas abiertas: punto de partida para trabajar.
     private var readyState: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Sin pestañas")
+            Text(model.t("Sin pestañas", "No tabs"))
                 .font(OCTheme.mono(22, weight: .regular))
                 .foregroundStyle(OCTheme.textBright)
 
-            Text("Abre una sesión, una terminal o un navegador. Cada pestaña mantiene su propio estado.")
+            Text(model.t("Abre una sesión, una terminal o un navegador. Cada pestaña mantiene su propio estado.", "Open a session, a terminal or a browser. Each tab keeps its own state."))
                 .font(OCTheme.mono(13))
                 .foregroundStyle(OCTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -319,22 +470,22 @@ struct RootView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Button("Nueva sesión") {
+                Button(model.t("Nueva sesión", "New session")) {
                     Task { await model.newChat() }
                 }
                 .buttonStyle(OCPrimaryButtonStyle(fullWidth: true))
 
-                Button("Sesiones del servidor") {
+                Button(model.t("Sesiones del servidor", "Server sessions")) {
                     showSessions = true
                 }
                 .buttonStyle(OCSecondaryButtonStyle())
 
-                Button("Nueva terminal") {
+                Button(model.t("Nueva terminal", "New terminal")) {
                     Task { await model.newTerminal() }
                 }
                 .buttonStyle(OCGhostButtonStyle())
 
-                Button("Nuevo navegador") {
+                Button(model.t("Nuevo navegador", "New browser")) {
                     showBrowserPrompt = true
                 }
                 .buttonStyle(OCGhostButtonStyle())
@@ -345,19 +496,84 @@ struct RootView: View {
 }
 
 private struct NewBrowserSheet: View {
+    @EnvironmentObject private var model: AppModel
+
     @Binding var url: String
     let onOpen: () -> Void
     let onCancel: () -> Void
+
+    @State private var tailscale = TailscaleStatus.Report(connected: false, address: nil)
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             OCEyebrow(text: "Nuevo navegador")
 
-            OCTextField(
-                placeholder: "http://192.168.1.10:3000",
-                text: $url,
-                keyboard: .URL
-            )
+            HStack(spacing: 8) {
+                OCTextField(
+                    placeholder: "http://192.168.1.10:3000",
+                    text: $url,
+                    keyboard: .URL
+                )
+
+                Button {
+                    if let text = UIPasteboard.general.string, !text.isEmpty {
+                        url = text
+                    }
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(OCGhostButtonStyle())
+                .accessibilityLabel("Pegar enlace")
+            }
+
+            if let address = tailscaleAddress {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        OCEyebrow(text: "Tailscale")
+                        Spacer()
+                        OCStatusDot(color: .green, size: 4)
+                    }
+
+                    Text(address)
+                        .font(OCTheme.mono(10))
+                        .foregroundStyle(OCTheme.textSecondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    HStack(spacing: 8) {
+                        Button(copied ? "Copiada" : "Copiar") {
+                            UIPasteboard.general.string = address
+                            copied = true
+                            Haptics.success()
+                        }
+                        .buttonStyle(OCSecondaryButtonStyle())
+
+                        Button("Pegar") {
+                            if let text = UIPasteboard.general.string, !text.isEmpty {
+                                url = text
+                            }
+                        }
+                        .buttonStyle(OCGhostButtonStyle())
+
+                        Button("Usar") {
+                            url = address
+                        }
+                        .buttonStyle(OCGhostButtonStyle())
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .fill(OCTheme.surfaceRaised)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .stroke(OCTheme.borderSoft, lineWidth: 1)
+                )
+            }
 
             Text("Una dirección de la LAN o la VPN. localhost es el propio iPhone.")
                 .font(OCTheme.mono(10))
@@ -377,139 +593,23 @@ private struct NewBrowserSheet: View {
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(OCTheme.canvas)
-    }
-}
-
-private struct TopBar: View {
-    @EnvironmentObject private var model: AppModel
-
-    let mode: LayoutMode
-    @Binding var showSettings: Bool
-    @Binding var showPair: Bool
-    @Binding var showSessions: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            OCMark(size: 15)
-
-            Text("opencode")
-                .font(OCTheme.mono(15, weight: .semibold))
-                .foregroundStyle(OCTheme.textBright)
-
-            Text("v2")
-                .font(OCTheme.mono(9, weight: .semibold))
-                .foregroundStyle(OCTheme.textMuted)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .stroke(OCTheme.border, lineWidth: 1)
-                )
-
-            Spacer()
-
-            serverMenu
-
-            if mode == .open {
-                splitMenu
-            }
-
-            Button {
-                showSessions = true
-            } label: {
-                Image(systemName: "list.bullet.rectangle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(OCTheme.textSecondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.activeServerID == nil)
-
-            Button {
-                Task { await model.connect() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12))
-                    .foregroundStyle(OCTheme.textSecondary)
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13))
-                    .foregroundStyle(OCTheme.textSecondary)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
-        .background(OCTheme.canvas)
-        .overlay(alignment: .bottom) {
-            OCDivider()
+        .onAppear {
+            tailscale = TailscaleStatus.current()
         }
     }
 
-    /// Nombre del servidor activo y estado de la conexión. Un toque permite
-    /// cambiar de servidor o añadir otro con QR.
-    private var serverMenu: some View {
-        Menu {
-            ForEach(model.servers) { server in
-                Button {
-                    guard server.id != model.activeServerID else { return }
-                    Haptics.selection()
-                    Task { await model.switchServer(to: server.id) }
-                } label: {
-                    Label(
-                        server.displayName,
-                        systemImage: server.id == model.activeServerID ? "checkmark" : "server.rack"
-                    )
-                }
-            }
-
-            if !model.servers.isEmpty {
-                Divider()
-            }
-
-            Button {
-                showPair = true
-            } label: {
-                Label("Añadir servidor con QR", systemImage: "qrcode.viewfinder")
-            }
-
-            Button {
-                showSettings = true
-            } label: {
-                Label("Ajustes del servidor", systemImage: "slider.horizontal.3")
-            }
-        } label: {
-            HStack(spacing: 4) {
-                OCStatusDot(color: model.connection.tint, size: 4)
-                Text(model.activeBookmark?.displayName ?? "Sin servidor")
-                    .font(OCTheme.mono(10))
-                    .foregroundStyle(OCTheme.textMuted)
-                    .lineLimit(1)
-                    .frame(maxWidth: 110, alignment: .leading)
-            }
+    /// Dirección del servidor dentro de la tailnet, para copiarla o pegarla sin
+    /// escribirla a mano. Solo aparece si el servidor se alcanza por Tailscale y
+    /// la VPN está activa en este dispositivo.
+    private var tailscaleAddress: String? {
+        guard tailscale.connected,
+              let address = model.serverWebUIAddress,
+              let host = URL(string: address)?.host,
+              TailscaleStatus.isTailscaleHost(host)
+        else {
+            return nil
         }
-    }
-
-    private var splitMenu: some View {
-        Menu {
-            Button("Sin panel dividido") {
-                model.setSplit(nil)
-            }
-
-            ForEach(model.tabs.filter { $0.id != model.activeTabID }) { item in
-                Button(model.title(for: item)) {
-                    model.setSplit(item.id)
-                }
-            }
-        } label: {
-            Image(systemName: model.splitCompanion == nil ? "rectangle" : "rectangle.split.2x1")
-                .font(.system(size: 12))
-                .foregroundStyle(OCTheme.textSecondary)
-        }
+        return address
     }
 }
 
@@ -569,5 +669,25 @@ private struct ShortcutLayer: View {
         }
         .frame(width: 0, height: 0)
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// En el iPhone Duo la barra de pestañas del sistema vive en el rail
+    /// vertical, debajo de los indicadores de estado, junto a los items de la
+    /// barra de navegación. `defaultTabBarPlacement(.sidebar)` pide esa
+    /// colocación; en el iPhone normal no hay sidebar y se queda la barra
+    /// inferior de siempre.
+    ///
+    /// Es también la razón de usar la `TabView` nativa en lugar de una barra
+    /// propia: el sistema solo mueve al rail las barras de contenedores
+    /// nativos, nunca el chrome hecho a mano.
+    @ViewBuilder
+    func duoSidebarTabBar() -> some View {
+        if #available(iOS 27.0, *) {
+            self.defaultTabBarPlacement(.sidebar)
+        } else {
+            self
+        }
     }
 }

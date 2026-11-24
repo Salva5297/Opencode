@@ -9,6 +9,7 @@ struct SessionsSheet: View {
     @State private var sessions: [ServerSession] = []
     @State private var loading = false
     @State private var error: String?
+    @State private var pendingDeletion: ServerSession?
 
     var body: some View {
         NavigationStack {
@@ -67,6 +68,12 @@ struct SessionsSheet: View {
                             }
                         }
                     }
+
+                    if !sessions.isEmpty {
+                        Text("Mantén pulsada una sesión para borrarla.")
+                            .font(OCTheme.mono(9))
+                            .foregroundStyle(OCTheme.textFaint)
+                    }
                 }
                 .padding(18)
             }
@@ -74,6 +81,23 @@ struct SessionsSheet: View {
             .toolbar(.hidden, for: .navigationBar)
             .task {
                 await load()
+            }
+            .alert(
+                "¿Borrar la sesión?",
+                isPresented: Binding(
+                    get: { pendingDeletion != nil },
+                    set: { if !$0 { pendingDeletion = nil } }
+                ),
+                presenting: pendingDeletion
+            ) { session in
+                Button("Borrar", role: .destructive) {
+                    Task { await delete(session) }
+                }
+                Button("Cancelar", role: .cancel) {
+                    pendingDeletion = nil
+                }
+            } message: { session in
+                Text("Se elimina «\(displayTitle(session))» del servidor junto con sus sesiones hijas. No se puede deshacer.")
             }
         }
     }
@@ -101,6 +125,30 @@ struct SessionsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) {
+                Haptics.selection()
+                pendingDeletion = session
+            } label: {
+                Label("Borrar sesión", systemImage: "trash")
+            }
+        }
+    }
+
+    /// Borra la sesión en el servidor y la quita de la lista.
+    private func delete(_ session: ServerSession) async {
+        let removed = await model.deleteSession(session)
+
+        if removed {
+            sessions.removeAll { $0.id == session.id }
+            error = nil
+            Haptics.success()
+        } else {
+            error = model.lastError ?? "No se pudo borrar la sesión."
+            Haptics.error()
+        }
+
+        pendingDeletion = nil
     }
 
     private func displayTitle(_ session: ServerSession) -> String {
@@ -119,7 +167,11 @@ struct SessionsSheet: View {
 
         do {
             let values = try await client.sessions()
-            sessions = values.sorted { $0.updated > $1.updated }
+            // Las sesiones que la app usa solo para alojar sus terminales no
+            // son chats y no se ofrecen aquí.
+            sessions = values
+                .filter { !$0.isTerminalHost }
+                .sorted { $0.updated > $1.updated }
         } catch {
             self.error = error.localizedDescription
         }

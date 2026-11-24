@@ -4,6 +4,9 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
+    /// Dentro de la pestaña nativa no hay hoja que cerrar.
+    var embedded = false
+
     @State private var draft = ConnectionSettings()
     @State private var password = ""
     @State private var testing = false
@@ -11,6 +14,8 @@ struct SettingsView: View {
     @State private var checks: [SelfCheckResult] = []
     @State private var showPair = false
     @State private var showQR = false
+    @State private var saveMessage: String?
+    @State private var showSaveAlert = false
 
     var body: some View {
         NavigationStack {
@@ -19,15 +24,32 @@ struct SettingsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text("Ajustes")
-                            .font(OCTheme.mono(22))
-                            .foregroundStyle(OCTheme.textBright)
-
-                        Text("Servidores, conexión y comprobaciones internas.")
+                        Text(model.t("Servidores, conexión y comprobaciones internas.", "Servers, connection and internal checks."))
                             .font(OCTheme.mono(12))
                             .foregroundStyle(OCTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
 
-                        OCFormSection(title: "Servidores") {
+                        OCFormSection(title: model.t("Idioma", "Language")) {
+                            Picker(model.t("Idioma", "Language"), selection: Binding(
+                                get: { model.language },
+                                set: { model.setLanguage($0) }
+                            )) {
+                                ForEach(AppLanguage.allCases) { language in
+                                    Text(language.label).tag(language)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(OCTheme.textPrimary)
+
+                            Text(model.t(
+                                "La app cambia de idioma al momento.",
+                                "The app switches language immediately."
+                            ))
+                            .font(OCTheme.mono(10))
+                            .foregroundStyle(OCTheme.textMuted)
+                        }
+
+                        OCFormSection(title: model.t("Servidores", "Servers")) {
                             if model.servers.isEmpty {
                                 Text("Todavía no hay ningún servidor. Escanea el QR de tu OpenCode para añadirlo.")
                                     .font(OCTheme.mono(10))
@@ -40,11 +62,11 @@ struct SettingsView: View {
                             }
 
                             HStack(spacing: 8) {
-                                Button("Añadir con QR") { showPair = true }
+                                Button(model.t("Añadir con QR", "Add with QR")) { showPair = true }
                                     .buttonStyle(OCSecondaryButtonStyle())
 
                                 if model.activeServerID != nil {
-                                    Button("Compartir QR") { showQR = true }
+                                    Button(model.t("Compartir QR", "Share QR")) { showQR = true }
                                         .buttonStyle(OCGhostButtonStyle())
                                 }
                             }
@@ -55,12 +77,19 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        OCFormSection(title: model.activeServerID == nil ? "Nuevo servidor" : "Servidor activo") {
+                        OCFormSection(title: model.activeServerID == nil
+                            ? model.t("Nuevo servidor", "New server")
+                            : model.t("Servidor activo", "Active server")) {
                             OCTextField(
                                 placeholder: "http://192.168.1.10:4096",
                                 text: $draft.baseURL,
                                 keyboard: .URL
                             )
+
+                            Text("También vale pegar el enlace de conexión https://…/auth/connect/<código>: se canjea y se guarda solo el servidor.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             OCTextField(placeholder: "Usuario", text: $draft.username)
 
@@ -76,7 +105,7 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        OCFormSection(title: "Carpeta por defecto") {
+                        OCFormSection(title: model.t("Carpeta por defecto", "Default folder")) {
                             OCTextField(
                                 placeholder: "/Users/tu/Proyecto",
                                 text: $draft.defaultDirectory
@@ -88,7 +117,32 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        OCFormSection(title: "Conexión") {
+                        OCFormSection(title: model.t("Raíz del árbol de archivos", "File tree root")) {
+                            OCTextField(
+                                placeholder: "/Users/tu/Proyecto",
+                                text: $draft.filesDirectory
+                            )
+
+                            HStack(spacing: 8) {
+                                Button(model.t("Actualizar path", "Update path")) {
+                                    applyFilesRoot()
+                                }
+                                .buttonStyle(OCSecondaryButtonStyle())
+
+                                if draft.filesDirectory != model.settings.filesDirectory {
+                                    Text("sin aplicar")
+                                        .font(OCTheme.mono(9))
+                                        .foregroundStyle(OCTheme.amber)
+                                }
+                            }
+
+                            Text("Carpeta donde se abre la sección Archivos; el árbol no sube por encima de ella. Vacía o / enseña todo el sistema del servidor.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        OCFormSection(title: model.t("Conexión", "Connection")) {
                             HStack(spacing: 6) {
                                 OCStatusDot(color: model.connection.tint, size: 4)
                                 Text(model.connection.summary)
@@ -103,7 +157,9 @@ struct SettingsView: View {
                                 }
                             }
 
-                            Button(testing ? "Probando…" : "Probar conexión") {
+                            TailscaleStatusRow()
+
+                            Button(testing ? model.t("Probando…", "Testing…") : model.t("Probar conexión", "Test connection")) {
                                 Task { await testConnection() }
                             }
                             .buttonStyle(OCSecondaryButtonStyle())
@@ -117,7 +173,33 @@ struct SettingsView: View {
                             }
                         }
 
-                        OCFormSection(title: "Atajos") {
+                        OCFormSection(title: model.t("Configuración de OpenCode", "OpenCode configuration")) {
+                            if let address = model.serverWebUIAddress {
+                                Text(address)
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.textSecondary)
+                                    .lineLimit(2)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text("Añade un servidor para abrir su configuración.")
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.textMuted)
+                            }
+
+                            Button("Abrir la web del servidor") {
+                                model.openServerWebUI()
+                                dismiss()
+                            }
+                            .buttonStyle(OCSecondaryButtonStyle())
+                            .disabled(model.activeServerID == nil)
+
+                            Text("Abre en una pestaña de navegador la web de OpenCode, donde están sus ajustes y modelos. Si usas tailscale serve, se abre por su dirección HTTPS.")
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        OCFormSection(title: model.t("Atajos", "Shortcuts")) {
                             shortcutRow("Nueva sesión", "⌘T")
                             shortcutRow("Nueva terminal", "⌘⇧T")
                             shortcutRow("Nuevo navegador", "⌘⇧B")
@@ -128,7 +210,7 @@ struct SettingsView: View {
                             shortcutRow("Terminal: interrumpir", "⌃C")
                         }
 
-                        OCFormSection(title: "Comprobaciones internas") {
+                        OCFormSection(title: model.t("Comprobaciones internas", "Internal checks")) {
                             let passed = checks.filter(\.passed).count
                             Text("\(passed)/\(checks.count) correctas")
                                 .font(OCTheme.mono(11, weight: .medium))
@@ -152,35 +234,49 @@ struct SettingsView: View {
                                 }
                             }
 
-                            Button("Ejecutar de nuevo") {
+                            Button(model.t("Ejecutar de nuevo", "Run again")) {
                                 checks = SelfCheck.run()
                             }
                             .buttonStyle(OCGhostButtonStyle())
                         }
 
                         HStack(spacing: 8) {
-                            Button("Cerrar") { dismiss() }
-                                .buttonStyle(OCGhostButtonStyle())
+                            if !embedded {
+                                Button(model.t("Cerrar", "Close")) { dismiss() }
+                                    .buttonStyle(OCGhostButtonStyle())
+                            }
 
                             Spacer()
 
-                            Button("Guardar y reconectar") {
-                                let settings = draft
-                                let secret = password
-                                Task { await model.apply(settings: settings, password: secret) }
-                                dismiss()
+                            Button(model.t("Guardar y reconectar", "Save and reconnect")) {
+                                save()
                             }
                             .buttonStyle(OCPrimaryButtonStyle())
-                            .disabled(draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(!canSave)
                         }
 
                         Spacer(minLength: 24)
                     }
                     .padding(18)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
+            .navigationTitle(model.t("Ajustes", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(embedded ? .visible : .hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        save()
+                    } label: {
+                        Label(model.t("Guardar", "Save"), systemImage: "checkmark")
+                    }
+                    .disabled(!canSave)
+                }
+            }
+            .toolbarBackground(OCTheme.canvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .onAppear {
                 syncDraft()
                 checks = SelfCheck.run()
@@ -194,6 +290,11 @@ struct SettingsView: View {
             .sheet(isPresented: $showQR) {
                 ServerQRSheet()
             }
+            .alert("Ajustes", isPresented: $showSaveAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveMessage ?? "")
+            }
         }
     }
 
@@ -206,6 +307,41 @@ struct SettingsView: View {
             password = model.password
         }
         testResult = nil
+    }
+
+    private var canSave: Bool {
+        !draft.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let settings = draft
+        let secret = password
+        Task {
+            await model.apply(settings: settings, password: secret)
+
+            let ok: Bool
+            if case .connected = model.connection {
+                ok = true
+            } else {
+                ok = false
+            }
+
+            saveMessage = ok
+                ? "Configuración guardada y aplicada."
+                : "Configuración guardada, pero no se pudo conectar: \(model.connection.summary)"
+            showSaveAlert = true
+        }
+        if !embedded {
+            dismiss()
+        }
+    }
+
+    /// Aplica solo la raíz del árbol, sin reconectar la sesión.
+    private func applyFilesRoot() {
+        model.setFilesRoot(draft.filesDirectory)
+        saveMessage = "Raíz del árbol de archivos actualizada."
+        showSaveAlert = true
     }
 
     private func serverRow(_ server: ServerBookmark) -> some View {

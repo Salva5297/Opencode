@@ -5,12 +5,14 @@ enum Tab: Hashable {
     case chat(sessionID: String)
     case terminal(ptyID: String, cwd: String)
     case browser(url: String, title: String)
+    case file(path: String, directory: String)
 }
 
 enum TabKind: String, Codable {
     case chat
     case terminal
     case browser
+    case file
 
     var label: String {
         switch self {
@@ -20,6 +22,8 @@ enum TabKind: String, Codable {
             return "Terminal"
         case .browser:
             return "Navegador"
+        case .file:
+            return "Archivo"
         }
     }
 }
@@ -33,6 +37,8 @@ extension Tab {
             return .terminal
         case .browser:
             return .browser
+        case .file:
+            return .file
         }
     }
 
@@ -44,18 +50,8 @@ extension Tab {
             return "terminal"
         case .browser:
             return "globe"
-        }
-    }
-
-    var placeholderTitle: String {
-        switch self {
-        case .chat:
-            return "Sesión"
-        case .terminal(_, let cwd):
-            let name = (cwd as NSString).lastPathComponent
-            return name.isEmpty ? "Terminal" : name
-        case .browser(_, let title):
-            return title.isEmpty ? "Navegador" : title
+        case .file:
+            return "doc.text"
         }
     }
 
@@ -73,11 +69,6 @@ extension Tab {
         if case .terminal(_, let cwd) = self { return cwd }
         return nil
     }
-
-    var browserURL: String? {
-        if case .browser(let url, _) = self { return url }
-        return nil
-    }
 }
 
 extension Tab: Codable {
@@ -88,12 +79,15 @@ extension Tab: Codable {
         case cwd
         case url
         case title
+        case path
+        case directory
     }
 
     private enum Kind: String, Codable {
         case chat
         case terminal
         case browser
+        case file
     }
 
     init(from decoder: Decoder) throws {
@@ -110,6 +104,11 @@ extension Tab: Codable {
             self = .browser(
                 url: try container.decode(String.self, forKey: .url),
                 title: try container.decodeIfPresent(String.self, forKey: .title) ?? ""
+            )
+        case .file:
+            self = .file(
+                path: try container.decode(String.self, forKey: .path),
+                directory: try container.decodeIfPresent(String.self, forKey: .directory) ?? ""
             )
         }
     }
@@ -128,6 +127,10 @@ extension Tab: Codable {
             try container.encode(Kind.browser, forKey: .kind)
             try container.encode(url, forKey: .url)
             try container.encode(title, forKey: .title)
+        case .file(let path, let directory):
+            try container.encode(Kind.file, forKey: .kind)
+            try container.encode(path, forKey: .path)
+            try container.encode(directory, forKey: .directory)
         }
     }
 }

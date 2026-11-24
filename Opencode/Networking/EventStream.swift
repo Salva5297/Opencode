@@ -64,7 +64,7 @@ final class EventStream {
     ) {
         stop()
 
-        task = Task { [weak self] in
+        task = Task {
             var attempt = 0
 
             while !Task.isCancelled {

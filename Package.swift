@@ -1,0 +1,86 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+/// Suite de pruebas de la lógica pura de la app.
+///
+/// La app se compila con `Opencode.xcodeproj`. Este paquete no la empaqueta:
+/// compila solo los archivos sin SwiftUI ni UIKit para poder ejecutar
+/// `swift test` en el Mac, sin simulador y sin servidor. Al añadir un archivo
+/// de lógica pura hay que añadirlo también a `coreSources` y, si la prueba lo
+/// necesita, al proyecto de Xcode sigue entrando solo (es un grupo
+/// sincronizado).
+let coreSources = [
+    "Models/ChatModels.swift",
+    "Models/ConnectionSettings.swift",
+    "Models/FileModels.swift",
+    "Models/PtyModels.swift",
+    "Models/ServerCatalog.swift",
+    "Models/ServerPairing.swift",
+    "Models/Tab.swift",
+    "Networking/EventStream.swift",
+    "Networking/OpenCodeClient.swift",
+    "Networking/PairingHandshake.swift",
+    "Networking/PtySocket.swift",
+    "Networking/TailscaleStatus.swift",
+    "Browser/BrowserURL.swift",
+    "Files/FilesTreeModel.swift",
+    "Files/TextLayout.swift",
+    "Store/WorkspacePersistence.swift",
+    "Support/AddressText.swift",
+    "Support/JSONValue.swift",
+    "Support/Localization.swift",
+    "Support/SelfCheck.swift",
+    "Terminal/TerminalKeyTable.swift"
+]
+
+let package = Package(
+    name: "Opencode",
+    platforms: [.macOS(.v14)],
+    targets: [
+        .target(
+            name: "OpencodeCore",
+            path: "Opencode",
+            exclude: [
+                "Assets.xcassets",
+                "Info.plist",
+                // Las vistas y todo lo que depende de SwiftUI o UIKit no se
+                // pueden compilar para macOS: quedan fuera del paquete.
+                "OpencodeApp.swift",
+                "Browser/BrowserPane.swift",
+                "Chat/ChatPane.swift",
+                "Chat/ChatSessionModel.swift",
+                "Files/FileDocument.swift",
+                "Files/FilePane.swift",
+                "Files/FilesPane.swift",
+                "Files/MarkdownPreview.swift",
+                "Networking/Keychain.swift",
+                "Store/AppModel.swift",
+                "Support/Haptics.swift",
+                "Support/Keyboard.swift",
+                "Support/OCTheme.swift",
+                "Support/SyntaxHighlighter.swift",
+                "Terminal/TerminalKeyboard.swift",
+                "Terminal/TerminalPane.swift",
+                "Terminal/TerminalSession.swift",
+                "Views/LayoutMode.swift",
+                "Views/PairServerSheet.swift",
+                "Views/QRScanner.swift",
+                "Views/RootView.swift",
+                "Views/ServerPane.swift",
+                "Views/ServerQRSheet.swift",
+                "Views/SessionsSheet.swift",
+                "Views/SettingsView.swift",
+                "Views/TabStripView.swift",
+                "Views/TailscaleStatusRow.swift"
+            ],
+            sources: coreSources,
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "OpencodeCoreTests",
+            dependencies: ["OpencodeCore"],
+            path: "Tests/OpencodeCoreTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        )
+    ]
+)

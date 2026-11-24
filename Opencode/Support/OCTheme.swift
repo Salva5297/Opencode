@@ -37,12 +37,6 @@ enum OCTheme {
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
-
-    static let body = mono(14)
-    static let bodySmall = mono(12)
-    static let caption = mono(10)
-    static let title = mono(19, weight: .medium)
-    static let headline = mono(15, weight: .medium)
 }
 
 extension Color {
@@ -106,26 +100,6 @@ struct OCDivider: View {
         Rectangle()
             .fill(OCTheme.borderSoft)
             .frame(height: 1)
-    }
-}
-
-/// Panel con borde de 1 px, sin sombra.
-struct OCPanel<Content: View>: View {
-    var padding: CGFloat = 12
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: OCTheme.radiusPanel, style: .continuous)
-                    .fill(OCTheme.surfaceRaised)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: OCTheme.radiusPanel, style: .continuous)
-                    .stroke(OCTheme.border, lineWidth: 1)
-            )
     }
 }
 

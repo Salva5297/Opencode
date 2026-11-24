@@ -25,3 +25,24 @@ struct PtyInfo: Hashable {
         return values.compactMap { parse($0) }
     }
 }
+
+/// De qué endpoint sale la terminal. OpenCode 2.2 tiene dos: `POST /api/pty`
+/// (el clásico) y `POST /api/experimental/session/{id}/terminal`, que es el
+/// interactivo de verdad y el único que funciona en 2.2. Se distingue por el
+/// prefijo que el servidor pone a los identificadores persistentes.
+enum TerminalBackend: Equatable {
+    case classic
+    case persistent
+
+    var isPersistent: Bool { self == .persistent }
+
+    static func detect(ptyID: String) -> TerminalBackend {
+        ptyID.hasPrefix("pty_persistent") ? .persistent : .classic
+    }
+}
+
+extension PtyInfo {
+    var backend: TerminalBackend {
+        TerminalBackend.detect(ptyID: id)
+    }
+}

@@ -76,6 +76,7 @@ final class AppModel: ObservableObject {
     @Published var chats: [String: ChatSessionModel] = [:]
     @Published var terminals: [String: TerminalSession] = [:]
     @Published var browsers: [UUID: BrowserModel] = [:]
+    @Published var files: [UUID: FileDocument] = [:]
 
     @Published var connection: ConnectionState = .unknown
     @Published var eventsConnected = false
@@ -85,14 +86,40 @@ final class AppModel: ObservableObject {
     @Published var servers: [ServerBookmark] = []
     @Published var activeServerID: UUID?
 
+    /// Catálogo del servidor activo: modelos, agentes y comandos de barra. Es
+    /// el mismo para todas las pestañas y se recarga al conectar.
+    @Published var models: [ModelInfo] = []
+    @Published var agents: [AgentInfo] = []
+    @Published var commands: [SlashCommand] = []
+    @Published var isCatalogLoading = false
+
+    /// Sección visible de la app. Vive aquí para que abrir un fichero desde
+    /// Archivos lleve directo a la pestaña de código.
+    @Published var activeSection: RootSection = .work
+
+    /// Idioma elegido en Ajustes. Reinicia las vistas al cambiarlo.
+    @Published var language: AppLanguage = AppLanguage.stored()
+
     private var eventStream: EventStream?
     private var refreshTasks: [String: Task<Void, Never>] = [:]
     private var hasLoadedWorkspace = false
     private var pendingReconnect = false
+    private var serverDirectoryCache: String?
+    private var knownDirectories: [String: Bool] = [:]
+
+    /// OpenCode 2.2 trae terminales persistentes, que viven dentro de una
+    /// sesión del servidor. `POST /api/pty` (el PTY clásico) responde 500 en
+    /// esa versión, así que se usa lo que anuncia `capabilities`.
+    private(set) var supportsPersistentPTY = false
+
+    /// Sesión del servidor que aloja las terminales persistentes de la app.
+    private var terminalHostSessionID: String?
 
     init() {
         var bookmarks = ServerBookmarksStorage.load()
         var activeID = ServerBookmarksStorage.loadActiveID()
+
+        AppLanguage.current = AppLanguage.stored()
 
         // Las versiones anteriores guardaban un único servidor: se convierte en
         // el primer marcador, conservando su contraseña y sus pestañas.
@@ -123,6 +150,17 @@ final class AppModel: ObservableObject {
         self.password = active.map { Keychain.load(account: $0.keychainAccount) } ?? ""
     }
 
+    /// Cambia el idioma de la app y lo guarda para el próximo arranque.
+    func setLanguage(_ value: AppLanguage) {
+        language = value
+        value.save()
+    }
+
+    /// Texto en el idioma de la app.
+    func t(_ spanish: String, _ english: String) -> String {
+        language.isEnglish ? english : spanish
+    }
+
     var client: OpenCodeClient? {
         guard activeServerID != nil else { return nil }
         return OpenCodeClient(settings: settings, password: password)
@@ -147,6 +185,54 @@ final class AppModel: ObservableObject {
             directory: settings.defaultDirectory,
             name: bookmark.name
         )
+    }
+
+    /// Directorio de partida para el árbol de archivos: el de la terminal
+    /// activa o, si no, la carpeta por defecto de las sesiones. El árbol en sí
+    /// enseña todo el sistema desde `/`.
+    var filesDirectory: String {
+        if let item = activeTab, case .terminal(_, let cwd) = item.tab, !cwd.isEmpty {
+            return cwd
+        }
+
+        let configured = settings.defaultDirectory
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return configured
+    }
+
+    /// Raíz del árbol de archivos, configurable por servidor en Ajustes.
+    var filesRootDirectory: String {
+        settings.normalizedFilesDirectory
+    }
+
+    /// Cambia solo la raíz del árbol, sin reconectar ni tocar las pestañas.
+    func setFilesRoot(_ path: String) {
+        let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value != settings.filesDirectory else { return }
+
+        settings.filesDirectory = value
+        SettingsStorage.save(settings)
+        updateActiveBookmark { $0.filesDirectory = value }
+    }
+
+    /// Abre un fichero del servidor en su propia pestaña, o enfoca la que ya
+    /// lo tiene abierta, y lleva a la sección de sesiones para verlo.
+    func openFile(path: String, directory: String) {
+        activeSection = .work
+
+        if let existing = tabs.first(where: {
+            guard case .file(let existingPath, let existingDirectory) = $0.tab else {
+                return false
+            }
+            return existingPath == path && existingDirectory == directory
+        }) {
+            selectTab(existing.id)
+            return
+        }
+
+        let item = TabItem(tab: .file(path: path, directory: directory))
+        files[item.id] = FileDocument(path: path, directory: directory)
+        addsTab(item)
     }
 
     var activeTab: TabItem? {
@@ -201,21 +287,96 @@ final class AppModel: ObservableObject {
 
         do {
             let info = try await client.serverInfo()
-            serverVersion = info["version"]?.stringValue
-            let version = serverVersion
-            updateActiveBookmark { $0.serverVersion = version }
+            apply(serverInfo: info)
             connection = .connected
             lastError = nil
         } catch {
+            // El servidor puede haber dejado de pedir contraseña (por ejemplo,
+            // al arrancarlo sin OPENCODE_SERVER_PASSWORD). Si la guardada da 401,
+            // se prueba sin ella y, si funciona, se olvida para este servidor.
+            if await retryWithoutPasswordIfUnauthorized(error) {
+                return
+            }
             connection = .failed(error.localizedDescription)
             return
         }
 
         startEvents(client)
+        await loadCatalog()
         await refreshAll()
     }
 
+    /// Carga modelos, agentes y comandos del servidor. Un fallo aquí no rompe
+    /// la app: los menús del chat se quedan con lo que hubiera.
+    func loadCatalog() async {
+        guard let client, !isCatalogLoading else { return }
+
+        isCatalogLoading = true
+        defer { isCatalogLoading = false }
+
+        let directory = await resolveDirectory(settings.defaultDirectory)
+
+        if let values = try? await client.models(directory: directory) {
+            models = values
+        }
+        if let values = try? await client.agents(directory: directory) {
+            agents = values
+        }
+        if let values = try? await client.commands(directory: directory) {
+            commands = values
+        }
+    }
+
+    private func retryWithoutPasswordIfUnauthorized(_ error: Error) async -> Bool {
+        guard let clientError = error as? OpenCodeClientError,
+              case .http(401, _) = clientError,
+              !password.isEmpty,
+              let open = OpenCodeClient(settings: settings, password: "")
+        else {
+            return false
+        }
+
+        do {
+            let info = try await open.serverInfo()
+            if let bookmark = activeBookmark {
+                Keychain.delete(account: bookmark.keychainAccount)
+            }
+            password = ""
+            apply(serverInfo: info)
+            connection = .connected
+            lastError = nil
+            startEvents(open)
+            await refreshAll()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Guarda la versión y lo que el servidor sabe hacer, que decide cómo se
+    /// abren las terminales.
+    private func apply(serverInfo info: JSONValue) {
+        serverVersion = info["version"]?.stringValue
+        let version = serverVersion
+        updateActiveBookmark { $0.serverVersion = version }
+
+        let persistent = info["capabilities"]?["persistentPty"]?.boolValue ?? false
+        supportsPersistentPTY = persistent
+    }
+
     func apply(settings newSettings: ConnectionSettings, password newPassword: String) async {
+        // Pegar el enlace de conexión en el campo de dirección: se canjea el
+        // código y se guarda solo el servidor, no la ruta con el código.
+        if let pairing = ServerPairing.manual(
+            url: newSettings.baseURL,
+            username: newSettings.username,
+            password: newPassword,
+            directory: newSettings.defaultDirectory
+        ), pairing.hasConnectCode {
+            await addServer(pairing)
+            return
+        }
+
         let changed = newSettings != settings || newPassword != password
 
         settings = newSettings
@@ -242,6 +403,7 @@ final class AppModel: ObservableObject {
             bookmark.baseURL = normalized
             bookmark.username = newSettings.username
             bookmark.defaultDirectory = newSettings.defaultDirectory
+            bookmark.filesDirectory = newSettings.filesDirectory
         }
         if let bookmark = activeBookmark {
             Keychain.save(newPassword, account: bookmark.keychainAccount)
@@ -454,6 +616,10 @@ final class AppModel: ObservableObject {
     func refreshAll() async {
         guard let client else { return }
 
+        if models.isEmpty || agents.isEmpty || commands.isEmpty {
+            await loadCatalog()
+        }
+
         for item in tabs {
             switch item.tab {
             case .chat(let sessionID):
@@ -465,7 +631,7 @@ final class AppModel: ObservableObject {
                 }
             case .terminal:
                 ensureReady(item)
-            case .browser:
+            case .browser, .file:
                 continue
             }
         }
@@ -488,26 +654,130 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshTerminalStatuses(client: OpenCodeClient) async {
-        let directories = Set(
-            tabs.compactMap { $0.tab.terminalCwd }.filter { !$0.isEmpty }
-        )
+        let live = terminals.values.filter { $0.status.isLive }
+        guard !live.isEmpty else { return }
 
-        for directory in directories {
-            guard let infos = try? await client.listPTYs(directory: directory) else { continue }
-            let byID = Dictionary(uniqueKeysWithValues: infos.map { ($0.id, $0) })
+        let persistent = live.filter(\.isPersistent)
+        if !persistent.isEmpty {
+            var infos: [String: PtyInfo] = [:]
+            var listed = false
 
-            for (ptyID, session) in terminals where session.cwd == directory {
-                if let info = byID[ptyID] {
+            if let host = await terminalHostSession(
+                client: client,
+                directory: "",
+                create: false
+            ), let values = try? await client.persistentPTYs(sessionID: host) {
+                for info in values {
+                    infos[info.id] = info
+                }
+                listed = true
+            }
+
+            for session in persistent {
+                if let info = infos[session.ptyID] {
                     if !info.isRunning {
                         session.status = .exited(info.exitCode)
-                    } else if !session.status.isLive {
-                        session.connect(client: client)
                     }
-                } else if session.status.isLive {
+                } else if listed {
                     session.status = .exited(nil)
                 }
             }
         }
+
+        let classic = live.filter { !$0.isPersistent }
+        let directories = Set(classic.map(\.cwd).filter { !$0.isEmpty })
+
+        for directory in directories {
+            guard let infos = try? await client.listPTYs(directory: directory) else { continue }
+            var byID: [String: PtyInfo] = [:]
+            for info in infos {
+                byID[info.id] = info
+            }
+
+            for session in classic where session.cwd == directory {
+                if let info = byID[session.ptyID] {
+                    if !info.isRunning {
+                        session.status = .exited(info.exitCode)
+                    }
+                } else {
+                    session.status = .exited(nil)
+                }
+            }
+        }
+    }
+
+    /// Sesión del servidor donde viven las terminales persistentes. Se busca
+    /// una creada antes por la app y, si no hay, se crea con `create: true`.
+    private func terminalHostSession(
+        client: OpenCodeClient,
+        directory: String,
+        create: Bool = true
+    ) async -> String? {
+        if let terminalHostSessionID {
+            return terminalHostSessionID
+        }
+
+        if let sessions = try? await client.sessions(),
+           let host = sessions.first(where: { $0.isTerminalHost }) {
+            terminalHostSessionID = host.id
+            return host.id
+        }
+
+        guard create else { return nil }
+
+        guard let session = try? await client.createSession(
+            title: "Terminal",
+            directory: directory,
+            metadata: ["app": "opencode-ios", "kind": "terminal"]
+        ) else {
+            return nil
+        }
+
+        terminalHostSessionID = session.id
+        return session.id
+    }
+
+    /// Crea la terminal en el servidor con el endpoint que corresponda: el
+    /// persistente de 2.2 o el clásico de las versiones anteriores.
+    private func createTerminal(
+        client: OpenCodeClient,
+        directory: String,
+        title: String
+    ) async throws -> PtyInfo {
+        if supportsPersistentPTY,
+           let host = await terminalHostSession(client: client, directory: directory),
+           let info = try? await client.createPersistentPTY(
+               sessionID: host,
+               directory: directory,
+               title: title,
+               cols: 80,
+               rows: 24
+           ) {
+            return info
+        }
+
+        if !supportsPersistentPTY {
+            do {
+                return try await client.createPTY(directory: directory, title: title)
+            } catch {
+                // Un servidor nuevo que no anuncia la capacidad: se prueba la
+                // terminal persistente antes de dar el error por bueno.
+                if let host = await terminalHostSession(client: client, directory: directory),
+                   let info = try? await client.createPersistentPTY(
+                       sessionID: host,
+                       directory: directory,
+                       title: title,
+                       cols: 80,
+                       rows: 24
+                   ) {
+                    supportsPersistentPTY = true
+                    return info
+                }
+                throw error
+            }
+        }
+
+        return try await client.createPTY(directory: directory, title: title)
     }
 
     func refreshActiveChatIfNeeded() async {
@@ -542,6 +812,9 @@ final class AppModel: ObservableObject {
             return name.isEmpty ? "Terminal" : name
         case .browser(_, let title):
             return title.isEmpty ? "Navegador" : title
+        case .file(let path, _):
+            let name = (path as NSString).lastPathComponent
+            return name.isEmpty ? "Archivo" : name
         }
     }
 
@@ -551,7 +824,7 @@ final class AppModel: ObservableObject {
             return chats[sessionID]?.status.label
         case .terminal(let ptyID, _):
             return terminals[ptyID]?.status.label
-        case .browser:
+        case .browser, .file:
             return nil
         }
     }
@@ -584,7 +857,7 @@ final class AppModel: ObservableObject {
             case .disconnected:
                 return .offline
             }
-        case .browser:
+        case .browser, .file:
             return .none
         }
     }
@@ -666,7 +939,7 @@ final class AppModel: ObservableObject {
                 terminals[ptyID] = TerminalSession(
                     ptyID: ptyID,
                     cwd: cwd,
-                    title: "Terminal",
+                    title: terminalTitle(for: cwd),
                     info: nil
                 )
             }
@@ -677,6 +950,16 @@ final class AppModel: ObservableObject {
             if browsers[item.id] == nil, case .browser(let url, _) = item.tab {
                 browsers[item.id] = BrowserModel(url: url)
             }
+
+        case .file(let path, let directory):
+            let document: FileDocument
+            if let existing = files[item.id] {
+                document = existing
+            } else {
+                document = FileDocument(path: path, directory: directory)
+                files[item.id] = document
+            }
+            Task { await document.load(client: client) }
         }
     }
 
@@ -719,6 +1002,7 @@ final class AppModel: ObservableObject {
         }
 
         browsers[id] = nil
+        files[id] = nil
         tabs.remove(at: index)
 
         if activeTabID == id {
@@ -801,18 +1085,61 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Carpeta por defecto del servidor (su `cwd`), para cuando la configurada
+    /// no existe allí. El servidor responde 500 si la ubicación no resuelve.
+    func serverDirectory(client: OpenCodeClient? = nil) async -> String? {
+        if let serverDirectoryCache { return serverDirectoryCache }
+
+        guard let client = client ?? self.client else { return nil }
+
+        if let value = try? await client.defaultDirectory(), !value.isEmpty {
+            serverDirectoryCache = value
+            return value
+        }
+
+        return nil
+    }
+
+    /// `true` si el servidor puede abrir esa carpeta absoluta.
+    func directoryExists(_ directory: String, client: OpenCodeClient) async -> Bool {
+        if let known = knownDirectories[directory] { return known }
+
+        let exists = (try? await client.listFiles(path: "", directory: directory)) != nil
+        knownDirectories[directory] = exists
+        return exists
+    }
+
+    /// Directorio que se manda al servidor: el pedido si existe allí; si no, el
+    /// suyo, porque una carpeta inexistente le hace responder 500.
+    func resolveDirectory(_ requested: String) async -> String {
+        let trimmed = requested.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let client else { return trimmed }
+
+        if trimmed.hasPrefix("/"), await directoryExists(trimmed, client: client) {
+            return trimmed
+        }
+
+        if let fallback = await serverDirectory(client: client) {
+            return fallback
+        }
+
+        return trimmed
+    }
+
     func newTerminal(cwd: String? = nil, title: String? = nil) async {
         guard let client else {
             lastError = "Configura el servidor en Ajustes."
             return
         }
 
-        let directory = (cwd ?? settings.defaultDirectory)
+        let requested = (cwd ?? settings.defaultDirectory)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let directory = await resolveDirectory(requested)
         let name = title ?? terminalTitle(for: directory)
 
         do {
-            let info = try await client.createPTY(directory: directory, title: name)
+            let info = try await createTerminal(client: client, directory: directory, title: name)
             let effectiveCwd = info.cwd.isEmpty ? directory : info.cwd
 
             let session = TerminalSession(
@@ -845,6 +1172,33 @@ final class AppModel: ObservableObject {
         addsTab(item)
     }
 
+    /// Dirección de la web del servidor, donde está su configuración.
+    ///
+    /// Con `tailscale serve` el servidor se publica en HTTPS con el nombre
+    /// MagicDNS (`equipo.tailnet.ts.net`), así que un `http://…ts.net` guardado
+    /// se abre por HTTPS para evitar el 404 del puerto equivocado.
+    var serverWebUIAddress: String? {
+        guard let base = settings.normalizedBaseURL else { return nil }
+
+        let host = base.host ?? ""
+        let isMagicDNS = host.lowercased().hasSuffix(".ts.net")
+        let isPlainHTTP = base.scheme?.lowercased() == "http"
+
+        if isMagicDNS, isPlainHTTP {
+            return "https://" + host
+        }
+        return base.absoluteString
+    }
+
+    /// Abre la configuración de OpenCode en una pestaña de navegador.
+    func openServerWebUI() {
+        guard let address = serverWebUIAddress else {
+            lastError = "La dirección del servidor no es válida. Revísala en Ajustes."
+            return
+        }
+        newBrowser(rawURL: address)
+    }
+
     /// Reabre las terminales que siguen vivas en el servidor y no están ya en
     /// una pestaña.
     func reopenLiveTerminals() async {
@@ -853,7 +1207,7 @@ final class AppModel: ObservableObject {
         var directories = Set<String>()
         let configured = settings.defaultDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         if !configured.isEmpty {
-            directories.insert(configured)
+            directories.insert(await resolveDirectory(configured))
         }
         for item in tabs {
             if let cwd = item.tab.terminalCwd, !cwd.isEmpty {
@@ -861,7 +1215,28 @@ final class AppModel: ObservableObject {
             }
         }
 
-        let opened = Set(tabs.compactMap { $0.tab.terminalPtyID })
+        var opened = Set(tabs.compactMap { $0.tab.terminalPtyID })
+
+        // Terminales persistentes (OpenCode 2.2): viven en la sesión que usa
+        // la app para ellas, no en una carpeta concreta.
+        if let host = await terminalHostSession(
+            client: client,
+            directory: await resolveDirectory(configured),
+            create: false
+        ), let infos = try? await client.persistentPTYs(sessionID: host) {
+            for info in infos where info.isRunning && !opened.contains(info.id) {
+                let session = TerminalSession(
+                    ptyID: info.id,
+                    cwd: info.cwd,
+                    title: info.title,
+                    info: info
+                )
+                session.connect(client: client)
+                terminals[info.id] = session
+                tabs.append(TabItem(tab: .terminal(ptyID: info.id, cwd: info.cwd)))
+                opened.insert(info.id)
+            }
+        }
 
         for directory in directories {
             guard let infos = try? await client.listPTYs(directory: directory) else { continue }
@@ -876,6 +1251,7 @@ final class AppModel: ObservableObject {
                 session.connect(client: client)
                 terminals[info.id] = session
                 tabs.append(TabItem(tab: .terminal(ptyID: info.id, cwd: info.cwd)))
+                opened.insert(info.id)
             }
         }
 
@@ -891,7 +1267,72 @@ final class AppModel: ObservableObject {
 
     func sendPrompt(sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
+
+        // Un comando de barra conocido se ejecuta en el servidor en vez de
+        // enviarse como mensaje al agente.
+        if let command = matchCommand(in: chat.draft) {
+            switch command.name.lowercased() {
+            case "compact":
+                chat.draft = ""
+                do {
+                    try await client.compactSession(sessionID: sessionID)
+                } catch {
+                    chat.lastError = error.localizedDescription
+                }
+                return
+
+            case "new":
+                chat.draft = ""
+                await newChat()
+                return
+
+            default:
+                await chat.run(command: command, client: client)
+                return
+            }
+        }
+
         await chat.send(client: client)
+    }
+
+    /// Comandos propios de OpenCode que no publica `/api/command` pero que la
+    /// app puede ejecutar (compact) o resolver (nueva sesión).
+    static let builtInCommands: [SlashCommand] = [
+        SlashCommand(
+            name: "compact",
+            description: "Compacta la conversación de la sesión"
+        ),
+        SlashCommand(
+            name: "new",
+            description: "Crea una sesión nueva"
+        )
+    ]
+
+    /// Comandos del servidor más los propios, sin duplicados.
+    var allCommands: [SlashCommand] {
+        var seen: Set<String> = []
+        let merged = (commands + Self.builtInCommands).filter { command in
+            seen.insert(command.name.lowercased()).inserted
+        }
+        return merged.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Busca el comando que empieza el texto del compositor (`/init …`).
+    func matchCommand(in draft: String) -> SlashCommand? {
+        SlashCommand.match(draft: draft, commands: allCommands)
+    }
+
+    /// Cambia el modelo de la sesión (con su potencia) y lo aplica a los
+    /// siguientes turnos en el servidor.
+    func selectModel(_ ref: ModelRef, sessionID: String) async {
+        guard let client, let chat = chats[sessionID] else { return }
+        await chat.switchModel(ref, client: client)
+    }
+
+    /// Cambia el agente de la sesión.
+    func selectAgent(_ agentID: String, sessionID: String) async {
+        guard let client, let chat = chats[sessionID] else { return }
+        await chat.switchAgent(agentID, client: client)
     }
 
     func interrupt(sessionID: String) async {
@@ -924,6 +1365,38 @@ final class AppModel: ObservableObject {
         }
 
         addsTab(TabItem(tab: .chat(sessionID: session.id)))
+    }
+
+    /// Borra una sesión del servidor. Si está abierta en una pestaña, la
+    /// cierra; si falla, deja el motivo en `lastError`.
+    @discardableResult
+    func deleteSession(_ session: ServerSession) async -> Bool {
+        guard let client else {
+            lastError = "Configura el servidor en Ajustes."
+            return false
+        }
+
+        do {
+            try await client.deleteSession(id: session.id)
+        } catch let error as OpenCodeClientError {
+            // Si ya no existía (por ejemplo, borrada desde el ordenador), el
+            // resultado es el que el usuario quería: no es un fallo.
+            if case .http(let code, _) = error, code == 404 {
+                // Se sigue adelante: se quita de las pestañas y de la lista.
+            } else {
+                lastError = "No se pudo borrar la sesión: \(error.localizedDescription)"
+                return false
+            }
+        } catch {
+            lastError = "No se pudo borrar la sesión: \(error.localizedDescription)"
+            return false
+        }
+
+        if let item = tabs.first(where: { $0.tab.chatSessionID == session.id }) {
+            closeTab(item.id)
+        }
+        chats[session.id] = nil
+        return true
     }
 
     /// Recarga un chat desde el servidor (tirar hacia abajo en la pestaña).
@@ -991,7 +1464,24 @@ final class AppModel: ObservableObject {
             Keychain.save(pairing.password, account: bookmark.keychainAccount)
         }
 
+        // El enlace /auth/connect/<código> se canjea antes de conectar: deja la
+        // cookie de sesión que después usan HTTP y los WebSocket. El código
+        // caduca en cinco minutos y la dirección base sola devuelve 404.
+        var handshakeError: String?
+        if pairing.hasConnectCode {
+            do {
+                try await PairingHandshake.redeem(pairing.connectURL)
+            } catch {
+                handshakeError = error.localizedDescription
+            }
+        }
+
         await switchServer(to: id)
+
+        if let handshakeError {
+            connection = .failed(handshakeError)
+            lastError = handshakeError
+        }
     }
 
     /// Olvida un servidor: borra su contraseña y su espacio de trabajo.
@@ -1061,12 +1551,20 @@ final class AppModel: ObservableObject {
         terminals = [:]
         chats = [:]
         browsers = [:]
+        files = [:]
+        serverDirectoryCache = nil
+        knownDirectories = [:]
+        models = []
+        agents = []
+        commands = []
 
         tabs = []
         activeTabID = nil
         splitTabID = nil
         bottomTabID = nil
         serverVersion = nil
+        supportsPersistentPTY = false
+        terminalHostSessionID = nil
         lastError = nil
     }
 

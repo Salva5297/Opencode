@@ -24,6 +24,17 @@ con moderación. El icono es el avatar oficial de OpenCode.
 | --- | --- |
 | ![Escáner de emparejamiento](Docs/screenshots/pairing.svg) | ![Sesiones del servidor](Docs/screenshots/sessions.svg) |
 
+| Archivos del servidor | Visor de código |
+| --- | --- |
+| ![Árbol de archivos](Docs/screenshots/files.svg) | ![Visor con resaltado de sintaxis](Docs/screenshots/viewer.svg) |
+
+| Ajustes y comprobaciones | Pruebas de la lógica |
+| --- | --- |
+| ![Ajustes](Docs/screenshots/settings.svg) | ![Salida de swift test](Docs/screenshots/tests.svg) |
+
+> Las pantallas de archivos, visor, ajustes y pruebas son representaciones del
+> diseño. La salida de `swift test` es la de la suite del repositorio.
+
 ## Requisitos
 
 - Xcode 26 o posterior.
@@ -63,9 +74,96 @@ Al abrir la app por primera vez:
 
 Cualquier servidor también puede añadirse a mano desde *Ajustes*.
 
+### Conexión con Tailscale
+
+Si el ordenador y el iPhone están en la misma red de Tailscale, no hace falta
+usuario ni contraseña: la VPN ya cifra y autentica la conexión.
+
+1. Activa Tailscale en el ordenador y en el iPhone.
+2. Publica el servidor con HTTPS, que es la vía más fiable:
+
+   ```sh
+   opencode serve --hostname 127.0.0.1 --port 4096
+   tailscale serve --bg 4096
+   ```
+
+   `tailscale serve status` muestra la dirección resultante, del tipo
+   `https://mi-equipo.mi-tailnet.ts.net`, y con ella vale cualquier dispositivo de
+   la tailnet aunque el puerto 4096 no esté abierto.
+3. Conecta el iPhone. Hay dos formas:
+
+   - **Enlace de conexión** (recomendado): genera uno con `make v2-pair`, que
+     imprime una dirección del tipo
+     `https://mi-equipo.mi-tailnet.ts.net/auth/connect/<código>`. Cópialo
+     **entero, con el código**: sin el último segmento el servidor responde 404.
+     El código caduca en **5 minutos** y solo vale una vez, así que pégalo en la
+     app sin abrirlo antes en Safari (si lo abres en el navegador, gasta el
+     código y hay que generar otro).
+   - **QR del repositorio**: `sh Docs/scripts/pair-qr.sh` usa, por este orden,
+     la IP que le pases, la dirección HTTPS de `tailscale serve`, la dirección
+     `100.x` de Tailscale y la IP de la red local. También acepta el enlace de
+     conexión como primer argumento
+     (`sh Docs/scripts/pair-qr.sh "https://…/auth/connect/<código>"`) o en
+     `OPENCODE_CONNECT_URL`, y entonces el QR es ese enlace.
+
+4. En el iPhone, usa **Escanear QR** o **Pegar enlace** con el enlace de
+   conexión. La app lo canjea por la cookie de sesión del servidor y guarda el
+   servidor; a partir de ahí ya no pide usuario ni contraseña. En la pantalla de
+   inicio y en *Ajustes → Conexión* aparece el estado de Tailscale;
+   **Comprobar Tailscale** vuelve a mirarlo.
+
+Si el código ha caducado, la app lo dice y basta con generar otro con
+`make v2-pair`. Un enlace sin el código se rechaza al pegarlo, en vez de intentar
+la dirección base (que devuelve 404).
+
+Con Tailscale activo, la app no necesita usuario ni contraseña aunque estés
+fuera de casa. Como el servidor se abre sin contraseña, úsalo solo con Tailscale
+activo y sin exponer el puerto fuera de tu red. Si prefieres no usar
+`tailscale serve`, escúchalo solo en la dirección de Tailscale:
+
+```sh
+opencode serve --hostname "$(tailscale ip -4)" --port 4096
+```
+
+En la sección **Servidor** (o en *Ajustes*), **Abrir la configuración de
+OpenCode** abre la web del servidor en una pestaña de navegador, que es donde
+están sus ajustes. Si la dirección es un nombre MagicDNS (`…ts.net`), se abre
+por HTTPS.
+
+Si la app responde **401 Authentication required**, el servidor exige su propia
+contraseña: Tailscale cifra y limita quién llega, pero no sustituye la
+autenticación de OpenCode. Arranca el servidor sin `OPENCODE_SERVER_PASSWORD`,
+escríbela en *Ajustes* o inclúyela en el QR con
+`OPENCODE_SERVER_PASSWORD=… sh Docs/scripts/pair-qr.sh`. Cuando el servidor deja
+de pedirla, la app reintenta sin ella y olvida la que tenía guardada.
+
 La contraseña se guarda en el Llavero del iPhone, nunca en claro.
 
 ## Guía de uso
+
+### Secciones
+
+La barra de pestañas del sistema tiene cuatro secciones:
+
+- **Sesión**: las pestañas de chat, terminal, navegador y archivo, con su tira
+  de pestañas y las acciones en la barra de navegación.
+- **Archivos**: el árbol de todo lo que el servidor puede leer, desde la raíz
+  `/` del sistema o desde la carpeta que fijes en *Ajustes → Raíz del árbol de
+  archivos*, que no solo sirve de punto de partida: el árbol no sube por encima
+  de ella. Es un árbol de verdad: cada carpeta se despliega con su chevron y sus
+  hijos se piden solo al abrirla (y se guardan mientras la sección siga
+  abierta), así que una carpeta enorme no retrasa el resto. Tocar un fichero lo
+  abre en una pestaña de código de la sección **Sesión**, con números de línea y
+  resaltado de sintaxis. Los ficheros Markdown se abren en la **vista previa**
+  (con sus bloques de código resaltados) y desde ahí se pasa al código fuente.
+  Mantén pulsada una carpeta para abrir una terminal en ella.
+- **Servidor**: conexión, servidores guardados, estado de Tailscale y el botón
+  para abrir la configuración de OpenCode.
+- **Ajustes**: servidores, URL, contraseña, carpeta por defecto y
+  comprobaciones internas.
+
+En el iPhone Duo esa barra, y los botones de la barra de navegación de cada
+sección, aparecen en el rail vertical de la derecha.
 
 ### Pestañas
 
@@ -93,15 +191,21 @@ abiertas con un punto de estado y, si procede, el número de mensajes sin leer.
   para añadirlo en otro iPhone. Puedes dejar la contraseña fuera del código.
 - Mantén pulsado un servidor en *Ajustes* para olvidarlo.
 
-Formatos de QR aceptados: un enlace `opencode://pair?url=…&password=…`, la
-dirección sola (`192.168.1.10:4096`), un JSON con `url`, `user` y `password`, o
-el texto que imprime `opencode serve`. Si escaneas el enlace con la cámara del
-iPhone, iOS ofrece abrir OpenCode y el servidor queda registrado.
+Formatos de QR aceptados: el enlace de conexión
+`https://…/auth/connect/<código>`, un enlace `opencode://pair?url=…&password=…`,
+la dirección sola (`192.168.1.10:4096`), un JSON con `url`, `user` y `password`,
+o el texto que imprime `opencode serve`. El enlace de conexión se canjea al
+añadirlo y deja la cookie de sesión; el resto usa la dirección y, si la hay, la
+contraseña del servidor. Si escaneas un enlace con la cámara del iPhone, iOS
+ofrece abrir OpenCode y el servidor queda registrado.
 
 ### Sesiones
 
 - **Sesiones del servidor** (icono de lista en la barra superior) reabre las
   sesiones que ya existen en el ordenador. Si una ya tiene pestaña, se enfoca.
+- Mantén pulsada una sesión en esa lista para borrarla: aparece el menú con
+  **Borrar sesión** y, al confirmarlo, se elimina del servidor (con sus sesiones
+  hijas) y se cierra su pestaña si estaba abierta.
 - Arrastra hacia abajo en un chat para recargarlo desde el servidor.
 - Mantén pulsado un mensaje para copiarlo.
 
@@ -110,6 +214,17 @@ iPhone, iOS ofrece abrir OpenCode y el servidor queda registrado.
 Cada pestaña de chat es una sesión de OpenCode.
 
 - Escribe en el compositor inferior y pulsa la flecha (o Intro) para enviar.
+- Sobre el compositor, tres menús eligen lo que se usa en el servidor:
+  **agente** (`build`, `plan` y los que añadas), **modelo** (los que publica el
+  servidor, agrupados por proveedor) y **potencia** (`default`, `low`, `high`,
+  `max`…), que solo aparece si el modelo tiene variantes. El cambio se envía al
+  servidor y vale para los siguientes turnos.
+- Escribe `/` en el compositor (o toca el botón de barra) y aparece la lista de
+  comandos de barra del servidor con su descripción; al elegir uno se completa
+  el texto y, al enviarlo, se ejecuta con `POST /api/session/{id}/command` en
+  vez de mandarse como mensaje al agente.
+- Tocar en cualquier otra parte del chat (mensajes, cabecera) cierra el teclado;
+  también al arrastrar la conversación.
 - El encabezado muestra el título, el estado (`running`, `idle`, `awaiting
   permission`) y el botón **stop** para interrumpir una ejecución.
 - Los mensajes se agrupan por rol (`USER`, `ASSISTANT`, `TOOL`, `SYSTEM`); las
@@ -124,14 +239,34 @@ Cada pestaña de chat es una sesión de OpenCode.
 
 La terminal es un PTY real del servidor, en la carpeta que elijas.
 
-- Al abrirla se crea con `POST /api/pty`; la vista se conecta por WebSocket y
-  reaprovecha el scrollback al cambiar de pestaña.
-- Si la conexión se corta, se reintenta con espera creciente y `cursor`, sin
-  perder lo que el proceso escribió mientras tanto.
-- Al volver a abrir la app se reconstruyen los PTY del servidor y las terminales
-  que terminaron muestran su código de salida.
-- La barra de teclas sobre el teclado envía `Esc`, `Tab`, `Ctrl+C`, `Ctrl+D`,
-  `Ctrl+Z`, `Ctrl+L`, `Cmd+K`, flechas, Intro y **Pegar**.
+- OpenCode 2.2 rompió el PTY clásico: `POST /api/pty` responde 500. La app usa
+  entonces la terminal persistente (`POST /api/experimental/session/{id}/terminal`,
+  anunciada en `capabilities.persistentPty`), que vive dentro de una sesión del
+  servidor llamada **Terminal**; la app la crea la primera vez y la reutiliza, y
+  no aparece en **Sesiones del servidor**. Con servidores anteriores, que no
+  tienen esa ruta, se sigue usando el PTY clásico.
+- La vista se conecta por WebSocket y reaprovecha el scrollback al cambiar de
+  pestaña.
+- Si la conexión se corta, se reintenta con espera creciente y el `cursor` de
+  salida, sin perder lo que el proceso escribió mientras tanto.
+- Al volver a abrir la app se reconstruyen las terminales que siguen vivas en el
+  servidor y las que terminaron muestran su código de salida.
+- El teclado es propio de la app (ver [Teclado propio](#teclado-propio)): bajo la
+  terminal está la barra de teclas con `esc`, `tab`, flechas, Inicio/Fin,
+  Re Pág/Av Pág, F1–F12, **pegar** y los modificadores `⌃`, `⌥`, `⇧` y `⌘`, con
+  el mismo estilo negro que las teclas del chat; **⌨ propio** abre el teclado
+  QWERTY completo de la app y, mientras está abierto, la barra se aparta para no
+  repetir las teclas. El **botón de teclado de la barra superior** (en el rail
+  del Duo) muestra u oculta el teclado de la terminal: un toque cuando hay
+  teclado lo cierra, y otro lo vuelve a mostrar. Un toque fuera de la terminal
+  (en la barra, en la cabecera o en cualquier otra parte) cierra el teclado del
+  sistema, y un **doble toque dentro de la terminal** cierra el teclado del
+  sistema y el propio de la app.
+- Si la conexión se cae, la pestaña lo dice y ofrece **Reconectar**; deja de
+  reintentar sola tras varios intentos para no ocultar el motivo.
+- Si la carpeta por defecto no existe en el servidor (por ejemplo, guardada en
+  otro ordenador), la terminal se abre en la carpeta del propio servidor en vez
+  de fallar con un error 500.
 - Cuando el proceso termina, la pestaña muestra su código de salida y ofrece
   **Nueva terminal** en la misma carpeta.
 
@@ -143,6 +278,9 @@ Un WKWebView nativo para abrir cualquier servicio de la LAN o la VPN.
 - Atrás, adelante, recargar y el título de la página viven en la pestaña.
 - Solo se permiten http/https. No hay proxy y no se inyectan credenciales del
   servidor: la URL debe ser alcanzable desde el iPhone.
+- Al abrir **Nuevo navegador**, el botón del portapapeles pega el enlace, y si el
+  servidor se alcanza por Tailscale aparece su dirección con **Copiar**, **Pegar**
+  y **Usar**.
 - La página se conserva al cambiar de pestaña o de disposición.
 
 ### Plegables y pantallas
@@ -150,14 +288,42 @@ Un WKWebView nativo para abrir cualquier servicio de la LAN o la VPN.
 - **Externa / cerrada**: la pestaña activa ocupa la pantalla y la tira compacta
   de pestañas queda abajo.
 - **Abierta**: barra de pestañas arriba y contenido a pantalla completa; con el
-  menú de panel puedes fijar una segunda pestaña al lado.
+  menú de panel puedes fijar una segunda pestaña al lado. En el iPhone Duo la
+  franja derecha mide 84 pt y la comparten la hora, el Wi-Fi, la cobertura, la
+  batería y el Dynamic Island en vertical. La app usa las barras **nativas**
+  para que el sistema las coloque en esa franja: una `TabView` con **Sesión**,
+  **Archivos**, **Servidor** y **Ajustes** (con
+  `defaultTabBarPlacement(.sidebar)` en iOS 27) y los botones de la barra de
+  navegación (servidor, sesiones del servidor y reconectar) en el mismo rail,
+  **debajo** de la hora, el Wi-Fi, la cobertura y la batería. Una barra propia
+  no se mueve al rail: el sistema solo coloca barras de contenedores nativos.
 - **Semiabierta**: contenido arriba y una terminal o un navegador abajo,
   separados por la línea de la bisagra. La app elige la segunda pestaña si hay
   alguna disponible.
 
 Los WebSocket y las vistas se mantienen al plegar o desplegar.
 
-### Teclado
+### Teclado propio
+
+Las pestañas de terminal llevan su propio teclado, con las teclas que iOS no
+ofrece. Está hecho en SwiftUI y siempre está a la vista: no depende de trucos de
+`inputView` que iOS puede ignorar.
+
+- Bajo la terminal, una barra desplazable con `⌃`, `⌥`, `⇧` y `⌘`, `esc`,
+  `tab`, las flechas, `⌫`, `⏎`, **pegar** y `F1`…`F12`. Un modificador se toca
+  para armarlo (se queda marcado) y se aplica a la siguiente tecla; después se
+  suelta solo.
+- **⌨ propio** abre el teclado completo: la tira de funciones, la fila de
+  modificadores, `esc`, `tab`, Inicio, Fin, Re Pág, Av Pág, las flechas y el
+  QWERTY con símbolos, `⌫`, `espacio`, `⏎` y **pegar**. Al abrirlo se cierra el
+  teclado del sistema para no apilar dos; tocar la terminal lo devuelve.
+- Los números de línea y el resaltado del visor de ficheros se calculan una vez
+  por carga y fuera del hilo principal, y un fichero enorme se recorta a las
+  primeras 4.000 líneas para que la pestaña no se quede bloqueada.
+
+`⌥` y `⌘` se envían como meta (`ESC` + tecla), porque un PTY remoto no recibe
+Cmd; `⌘K` limpia la pantalla como en macOS. Con un teclado físico siguen
+valiendo los atajos de la tabla siguiente.
 
 Con un teclado Mac o un teclado externo:
 
@@ -180,12 +346,19 @@ navegador `⌘`+letra sigue yendo al sistema.
 
 - Servidores guardados: añadir con QR, compartir QR y olvidar.
 - URL, usuario y contraseña del servidor activo.
+- **Configuración de OpenCode**: abre la web del servidor en una pestaña de
+  navegador, con su dirección HTTPS si es de Tailscale.
 - Carpeta por defecto para sesiones y terminales.
+- Raíz del árbol de archivos: la carpeta en la que se abre **Archivos** y el
+  límite hasta el que se puede subir con `..`.
 - Probar conexión y versión del servidor.
 - Lista de atajos.
+- Un toque fuera de un campo de texto (o arrastrar la lista) cierra el teclado;
+  un toque en otro campo cambia el foco.
 - **Comprobaciones internas**: pruebas de la lógica pura (serialización de
   pestañas, enrutado por `sessionID`, tabla de teclas, URL del navegador, parser
-  de mensajes, códigos QR y servidores guardados).
+  de mensajes, códigos QR, servidores guardados, terminal persistente y marcos
+  de control de su WebSocket).
 
 ## Arquitectura
 
@@ -195,23 +368,49 @@ Opencode/
   Networking/   Cliente HTTP/SSE, WebSocket de PTY y Llavero
   Store/        AppModel (servidores, pestañas, eventos) y espacios de trabajo
   Chat/         Modelo y vista de la pestaña de chat
-  Terminal/     Tabla de teclas, sesión PTY y vista SwiftTerm
+  Terminal/     Tabla de teclas, teclado propio, sesión PTY y vista SwiftTerm
   Browser/      WKWebView, barra de dirección y validación de URL
+  Files/        Navegador de todo el sistema del servidor y visor con resaltado
   Views/        Raíz adaptativa, pestañas, ajustes, emparejamiento QR y sesiones
-  Support/      JSON genérico, tema, háptica, reglas de direcciones y comprobaciones
+  Support/      JSON genérico, tema, háptica, teclado, direcciones y comprobaciones
 Docs/
   screenshots/  Vistas de la interfaz usadas en este README
   scripts/      pair-qr.sh: QR de emparejamiento en la terminal del ordenador
-  selfcheck/    Arranque de las comprobaciones internas fuera de la app
+Tests/          Pruebas unitarias de la lógica pura (swift test, sin simulador)
+Package.swift   Paquete SwiftPM que compila esa lógica para las pruebas
 ```
 
 Supuestos de la API:
 
-- Endpoints de OpenCode v2: `/api/info`, `/api/session` (crear y listar),
-  `/api/session/{id}/prompt`, `/api/session/{id}/message`, `/api/event`,
-  `/api/pty`, `/api/pty/{id}/connect`, `/api/session/{id}/permission`.
+- Endpoints de OpenCode v2: `/api/info`, `/api/health`, `/api/location`,
+  `/api/session` (crear y listar), `/api/session/{id}/prompt`,
+  `/api/session/{id}/message`, `/api/session/{id}/model`,
+  `/api/session/{id}/agent`, `/api/session/{id}/command`, `/api/event`,
+  `/api/fs/list`, `/api/fs/read/*`, `/api/pty`, `/api/pty/{id}/connect`,
+  `/api/pty/{id}/connect-token`,
+  `/api/experimental/session/{id}/terminal`,
+  `/api/experimental/persistent-pty/{id}`,
+  `/api/experimental/persistent-pty/{id}/connect`,
+  `/api/experimental/persistent-pty/{id}/connect-token`, `/api/model`,
+  `/api/agent`, `/api/command` y `/api/session/{id}/permission`.
+- Las terminales de OpenCode 2.2 son las persistentes: se crean en una sesión
+  (`POST /api/experimental/session/{id}/terminal`), y su WebSocket manda los
+  bytes como frames binarios y los avisos (`attached`, `exited`) como texto
+  JSON. El PTY clásico (`POST /api/pty`) responde 500 en 2.2 y queda como
+  alternativa para servidores anteriores.
+- Los permisos se responden con `{"decision": "once" | "always" | "reject"}`.
+  El modelo y el agente se cambian con `POST` a sus rutas (`{"model": {"id",
+  "providerID", "variant"}}` y `{"agent": …}`) y los comandos de barra con
+  `{"name", "text"}`.
+- Los servidores que ya no publican `/api/info` responden con su web: la app
+  comprueba `/api/health` y `/api/location` para la versión y la carpeta por
+  defecto.
 - La ubicación viaja como `location[directory]=…`; las respuestas de PTY vienen
-  envueltas en `{ location, data }` y las de sesión en `{ data }`.
+  envueltas en `{ location, data }` y las de sesión en `{ data }`. Una ubicación
+  que el servidor no puede abrir devuelve 500, así que al crear una terminal se
+  reintenta sin ubicación y se usa el `cwd` que devuelve el servidor.
+- `/api/fs/list` y `/api/fs/read/*` reciben rutas relativas a la ubicación; con
+  la raíz como ubicación, el árbol enseña el sistema completo del servidor.
 - El WebSocket de PTY manda texto UTF-8 y un frame de control `0x00` + JSON con
   el `cursor`.
 - Las respuestas y los eventos se leen con un JSON genérico para tolerar campos
@@ -221,16 +420,22 @@ Supuestos de la API:
 
 En **Ajustes → Comprobaciones internas** se ejecutan las pruebas de la lógica
 pura: serialización de pestañas y del espacio de trabajo, enrutado de eventos por
-`sessionID`, tabla de teclas, validación de URL del navegador, parser de
-mensajes, lectura de códigos QR y servidores guardados.
+`sessionID`, tabla de teclas y del teclado propio, validación de URL del
+navegador, parser de mensajes, lectura de códigos QR y servidores guardados.
 
-Las mismas comprobaciones pueden ejecutarse fuera de la app con
-`Docs/selfcheck/main.swift` (el comando de compilación está en ese archivo).
+Las pruebas unitarias viven en `Tests/OpencodeCoreTests` y se ejecutan en el Mac
+con `swift test` desde la raíz del repositorio. `Package.swift` compila solo la
+lógica pura (modelos, parsers, cliente HTTP y WebSocket, tabla de teclas, árbol
+de archivos, direcciones y emparejamiento), así que no necesitan simulador ni
+servidor. Cubren pestañas y espacio de trabajo, enlaces de conexión y QR,
+servidores guardados, parser de mensajes, modelos, agentes y comandos de barra,
+la tabla de teclas y las tramas del PTY, el troceado de ficheros, las URL del
+navegador, la detección de Tailscale y las comprobaciones internas de la app.
 
-El proyecto usa un único target de app (desde aquí no se pueden añadir targets de
-test), así que no hay target de tests unitarios ni configuración de CI en este
-repositorio. La verificación real de las posturas de plegable y del teclado Mac
-necesita un iPhone plegable físico.
+La app se compila con Xcode (esquema **Opencode**). Las pruebas no sustituyen a
+la verificación de la interfaz: el plegable, el teclado Mac y las pantallas solo
+se comprueban en un simulador o en un iPhone plegable físico. El repositorio no
+tiene configuración de CI.
 
 ## Limitaciones conocidas
 

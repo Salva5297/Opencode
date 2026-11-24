@@ -6,12 +6,16 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B4275A1D30B45A0C00EB73D2 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = ACF8A0092A2CC3E2FD282CCE /* SwiftTerm */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		0B0000000000000000000003 /* Opencode.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Opencode.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0B0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		0B0000000000000000000011 /* Exceptions for "Opencode" folder in "Opencode" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -24,7 +28,7 @@
 		0B0000000000000000000005 /* Opencode */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0B0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+				0B0000000000000000000011 /* Exceptions for "Opencode" folder in "Opencode" target */,
 			);
 			path = Opencode;
 			sourceTree = "<group>";
@@ -36,6 +40,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B4275A1D30B45A0C00EB73D2 /* SwiftTerm in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

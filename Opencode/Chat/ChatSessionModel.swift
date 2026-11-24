@@ -16,6 +16,12 @@ final class ChatSessionModel: ObservableObject {
     @Published var lastError: String?
     @Published var loaded = false
 
+    /// Agente y modelo que la sesión usa en el servidor. Se leen del propio
+    /// servidor y se cambian con `POST /api/session/{id}/agent|model`.
+    @Published var agentID: String?
+    @Published var model: ModelRef?
+    @Published var isSwitching = false
+
     var onTitleChange: ((String) -> Void)?
 
     init(sessionID: String, title: String? = nil) {
@@ -40,6 +46,9 @@ final class ChatSessionModel: ObservableObject {
             title = value
             onTitleChange?(value)
         }
+
+        agentID = info.selection.agent
+        model = info.selection.model
     }
 
     func load(client: OpenCodeClient) async {
@@ -47,6 +56,52 @@ final class ChatSessionModel: ObservableObject {
         guard !loaded else { return }
         await refresh(client: client)
         await refreshPermissions(client: client)
+    }
+
+    /// Cambia el modelo y su potencia (variante) en el servidor.
+    func switchModel(_ ref: ModelRef, client: OpenCodeClient) async {
+        isSwitching = true
+        lastError = nil
+        do {
+            try await client.switchModel(sessionID: sessionID, model: ref)
+            model = ref
+        } catch {
+            lastError = error.localizedDescription
+        }
+        isSwitching = false
+    }
+
+    /// Cambia el agente en el servidor.
+    func switchAgent(_ id: String, client: OpenCodeClient) async {
+        isSwitching = true
+        lastError = nil
+        do {
+            try await client.switchAgent(sessionID: sessionID, agent: id)
+            agentID = id
+        } catch {
+            lastError = error.localizedDescription
+        }
+        isSwitching = false
+    }
+
+    /// Ejecuta un comando de barra del servidor (`/init`, `/compact`, los del
+    /// proyecto…). El texto va entero, con sus argumentos.
+    func run(command: SlashCommand, client: OpenCodeClient) async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSending else { return }
+
+        isSending = true
+        lastError = nil
+
+        do {
+            try await client.runCommand(sessionID: sessionID, name: command.name, text: text)
+            draft = ""
+            await refresh(client: client)
+        } catch {
+            lastError = error.localizedDescription
+        }
+
+        isSending = false
     }
 
     func send(client: OpenCodeClient) async {
@@ -116,9 +171,5 @@ final class ChatSessionModel: ObservableObject {
         if permissions.isEmpty {
             status = .idle
         }
-    }
-
-    func markFailed(_ message: String) {
-        status = .failed(message)
     }
 }

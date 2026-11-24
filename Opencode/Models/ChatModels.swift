@@ -4,13 +4,21 @@ struct ServerSession: Hashable {
     var id: String
     var title: String?
     var updated: Double
+    /// Agente y modelo que la sesión tiene elegidos en el servidor.
+    var selection: SessionSelection = SessionSelection()
+    /// Sesión que la app creó solo para que vivan dentro sus terminales
+    /// persistentes. No es un chat y no se ofrece en «Sesiones del servidor».
+    var isTerminalHost: Bool = false
 
     static func parse(_ value: JSONValue) -> ServerSession? {
         guard let id = value["id"]?.stringValue else { return nil }
+        let metadata = value["metadata"]?.objectValue
         return ServerSession(
             id: id,
             title: value["title"]?.stringValue,
-            updated: value["time"]?["updated"]?.doubleValue ?? 0
+            updated: value["time"]?["updated"]?.doubleValue ?? 0,
+            selection: SessionSelection.parse(value),
+            isTerminalHost: metadata?["kind"]?.stringValue == "terminal"
         )
     }
 }

@@ -10,19 +10,24 @@ struct ServerPairing: Equatable {
     var password: String
     var directory: String
     var name: String
+    /// Enlace completo `/auth/connect/<código>` cuando el QR es el de conexión
+    /// de OpenCode. El código dura cinco minutos y se canjea al añadirlo.
+    var connectURL: String
 
     init(
         baseURL: String,
         username: String = "opencode",
         password: String = "",
         directory: String = "",
-        name: String = ""
+        name: String = "",
+        connectURL: String = ""
     ) {
         self.baseURL = baseURL
         self.username = username
         self.password = password
         self.directory = directory
         self.name = name
+        self.connectURL = connectURL
     }
 
     var connectionSettings: ConnectionSettings {
@@ -53,6 +58,11 @@ struct ServerPairing: Equatable {
         !password.isEmpty
     }
 
+    /// El QR es el enlace de conexión de OpenCode, con su código.
+    var hasConnectCode: Bool {
+        !connectURL.isEmpty
+    }
+
     /// Enlace para compartir este servidor con otro dispositivo: se puede
     /// convertir en QR con la cámara o pegar en la hoja de emparejamiento.
     var encoded: String {
@@ -73,6 +83,7 @@ struct ServerPairing: Equatable {
         if !name.isEmpty {
             items.append(URLQueryItem(name: "name", value: name))
         }
+        // El enlace de conexión es de un solo uso: no se comparte en el QR.
         components.queryItems = items
 
         return components.url?.absoluteString ?? baseURL
@@ -87,6 +98,22 @@ extension ServerPairing {
     static func parse(_ raw: String) -> ServerPairing? {
         let text = cleaned(raw)
         guard !text.isEmpty else { return nil }
+
+        // El enlace de conexión de OpenCode lleva el código: hay que conservarlo
+        // entero. La dirección base sola responde 404.
+        if let connect = connectTarget(in: text) {
+            return ServerPairing(
+                baseURL: connect.base,
+                name: URL(string: connect.link)?.host ?? "",
+                connectURL: connect.link
+            )
+        }
+
+        // Un enlace de conexión sin el código no se puede canjear: mejor
+        // rechazarlo que guardar la dirección base y recibir un 404.
+        if isCodeLessConnectLink(text) {
+            return nil
+        }
 
         if text.hasPrefix("{") {
             return parseJSON(text)
@@ -107,6 +134,24 @@ extension ServerPairing {
         directory: String,
         name: String = ""
     ) -> ServerPairing? {
+        // Pegar el enlace de conexión completo en el campo de dirección también
+        // vale: se conserva el código y se usa su host como servidor.
+        if let connect = connectTarget(in: url) {
+            let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ServerPairing(
+                baseURL: connect.base,
+                username: user.isEmpty ? "opencode" : user,
+                password: password,
+                directory: directory.trimmingCharacters(in: .whitespacesAndNewlines),
+                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                connectURL: connect.link
+            )
+        }
+
+        if isCodeLessConnectLink(url) {
+            return nil
+        }
+
         guard let base = normalizedBaseURL(url) else { return nil }
 
         let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -225,6 +270,19 @@ extension ServerPairing {
         }
 
         let params = queryDictionary(components)
+
+        if let rawConnect = params["connect"], !rawConnect.isEmpty,
+           let connect = connectTarget(in: rawConnect) {
+            return ServerPairing(
+                baseURL: connect.base,
+                username: nonEmpty(params["user"]) ?? nonEmpty(params["username"]) ?? "opencode",
+                password: params["password"] ?? params["token"] ?? params["key"] ?? "",
+                directory: params["directory"] ?? params["cwd"] ?? params["folder"] ?? "",
+                name: params["name"] ?? params["title"] ?? "",
+                connectURL: connect.link
+            )
+        }
+
         var address = params["url"]
             ?? params["baseurl"]
             ?? params["server"]
@@ -350,6 +408,71 @@ extension ServerPairing {
         return nil
     }
 
+    /// Dirección base y enlace completo de un `https://…/auth/connect/<código>`.
+    /// El código se conserva porque la dirección base sola devuelve 404.
+    static func connectTarget(in text: String) -> (base: String, link: String)? {
+        guard let range = rangeOfURL(in: text) else { return nil }
+        let link = String(text[range])
+        guard let url = URL(string: link), isConnectLink(url) else { return nil }
+
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host,
+              !host.isEmpty
+        else {
+            return nil
+        }
+
+        components.path = ""
+        components.query = nil
+        components.fragment = nil
+        guard let base = components.string,
+              let normalized = normalizedBaseURL(base)
+        else {
+            return nil
+        }
+
+        return (normalized, link)
+    }
+
+    /// `/auth/connect/<código>`: sin el último segmento el servidor da 404.
+    static func isConnectLink(_ url: URL) -> Bool {
+        let segments = url.path.split(separator: "/").filter { !$0.isEmpty }
+        guard segments.count >= 3,
+              segments[0].lowercased() == "auth",
+              segments[1].lowercased() == "connect"
+        else {
+            return false
+        }
+        return true
+    }
+
+    /// Enlace de conexión al que le falta el código (`…/auth/connect`, con o
+    /// sin barra final). Se rechaza al pegarlo en vez de guardar una dirección
+    /// que responde 404.
+    static func isCodeLessConnectLink(_ text: String) -> Bool {
+        let lowered = text.lowercased()
+        guard lowered.contains("/auth/connect") else { return false }
+
+        guard let range = rangeOfURL(in: text),
+              let url = URL(string: String(text[range])),
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.path
+        else {
+            // Sin una URL completa solo queda mirar la forma del texto.
+            return !lowered.contains("/auth/connect/") || lowered.hasSuffix("/auth/connect/")
+        }
+
+        let segments = path.lowercased().split(separator: "/").filter { !$0.isEmpty }
+        guard let index = segments.firstIndex(of: "auth"),
+              segments.count > index + 1,
+              segments[index + 1] == "connect"
+        else {
+            return false
+        }
+
+        // Con código hay un segmento más después de «connect».
+        return segments.count == index + 2
+    }
+
     private static func nonEmpty(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -369,6 +492,8 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
     var defaultDirectory: String
     var lastUsed: Date?
     var serverVersion: String?
+    /// Raíz del árbol de archivos de este servidor (ver `ConnectionSettings`).
+    var filesDirectory: String
 
     init(
         id: UUID = UUID(),
@@ -377,7 +502,8 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
         username: String = "opencode",
         defaultDirectory: String = "",
         lastUsed: Date? = nil,
-        serverVersion: String? = nil
+        serverVersion: String? = nil,
+        filesDirectory: String = ""
     ) {
         self.id = id
         self.name = name
@@ -386,13 +512,40 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
         self.defaultDirectory = defaultDirectory
         self.lastUsed = lastUsed
         self.serverVersion = serverVersion
+        self.filesDirectory = filesDirectory
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case baseURL
+        case username
+        case defaultDirectory
+        case lastUsed
+        case serverVersion
+        case filesDirectory
+    }
+
+    /// Los servidores guardados antes de existir el árbol configurable no
+    /// tienen `filesDirectory`: se lee como vacío en vez de fallar.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        baseURL = try container.decode(String.self, forKey: .baseURL)
+        username = try container.decodeIfPresent(String.self, forKey: .username) ?? "opencode"
+        defaultDirectory = try container.decodeIfPresent(String.self, forKey: .defaultDirectory) ?? ""
+        lastUsed = try container.decodeIfPresent(Date.self, forKey: .lastUsed)
+        serverVersion = try container.decodeIfPresent(String.self, forKey: .serverVersion)
+        filesDirectory = try container.decodeIfPresent(String.self, forKey: .filesDirectory) ?? ""
     }
 
     var connectionSettings: ConnectionSettings {
         ConnectionSettings(
             baseURL: baseURL,
             defaultDirectory: defaultDirectory,
-            username: username
+            username: username,
+            filesDirectory: filesDirectory
         )
     }
 
@@ -413,10 +566,6 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
     var displayName: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? displayHost : trimmed
-    }
-
-    var isSecure: Bool {
-        baseURL.lowercased().hasPrefix("https://")
     }
 }
 

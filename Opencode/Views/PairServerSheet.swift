@@ -179,7 +179,7 @@ struct PairServerSheet: View {
                 }
             }
 
-            Text("Puedes copiar el enlace opencode://pair… desde el ordenador o leer el QR de una captura.")
+            Text("Vale el enlace de conexión https://…/auth/connect/… con su código: dura cinco minutos y es de un solo uso, así que pégalo aquí sin abrirlo antes en el navegador. También el enlace opencode://pair… del ordenador o el QR de una captura.")
                 .font(OCTheme.mono(10))
                 .foregroundStyle(OCTheme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -190,7 +190,7 @@ struct PairServerSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             OCFormSection(title: "Servidor") {
                 OCTextField(
-                    placeholder: "http://192.168.1.10:4096",
+                    placeholder: "https://…/auth/connect/… o http://192.168.1.10:4096",
                     text: $manualURL,
                     keyboard: .URL
                 )
@@ -204,6 +204,11 @@ struct PairServerSheet: View {
                 )
 
                 OCTextField(placeholder: "Carpeta por defecto (opcional)", text: $manualDirectory)
+
+                Text("También puedes pegar aquí el enlace de conexión completo, con su código, sin abrirlo antes en el navegador.")
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Button("Revisar servidor") {
@@ -230,6 +235,7 @@ struct PairServerSheet: View {
 
             detailRow("Usuario", server.username)
             detailRow("Contraseña", server.hasPassword ? "Incluida" : "No necesaria")
+            detailRow("Código", server.hasConnectCode ? "Incluido (5 min)" : "No")
             detailRow("Carpeta", server.directory.isEmpty ? "La del servidor" : server.directory)
 
             HStack(spacing: 8) {
@@ -302,7 +308,7 @@ struct PairServerSheet: View {
 
         guard let found = ServerPairing.parse(code) else {
             Haptics.warning()
-            message = "Ese código no contiene un servidor de OpenCode."
+            message = "Ese enlace no sirve para conectar. Copia el enlace entero, con el código que va después de /auth/connect/, o genera otro con make v2-pair."
             return
         }
 

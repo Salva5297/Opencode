@@ -3,3 +3,7 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
+
+# SwiftPM: `swift test` compila aquí la lógica pura.
+.build/
+.swiftpm/
