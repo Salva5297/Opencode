@@ -203,11 +203,21 @@ ofrece abrir OpenCode y el servidor queda registrado.
 
 - **Sesiones del servidor** (icono de lista en la barra superior) reabre las
   sesiones que ya existen en el ordenador. Si una ya tiene pestaña, se enfoca.
-- Mantén pulsada una sesión en esa lista para borrarla: aparece el menú con
-  **Borrar sesión** y, al confirmarlo, se elimina del servidor (con sus sesiones
-  hijas) y se cierra su pestaña si estaba abierta.
+- Cada sesión de esa lista enseña su identificador debajo del título. Mantén
+  pulsada una sesión y elige **Copiar identificador** para pegarlo en el chat
+  de otra sesión y citarla.
+- **Seleccionar** (en esa misma lista) marca varias sesiones con un toque —
+  también con **Todas** — y **Borrar (n)** las elimina del servidor de una vez,
+  con sus sesiones hijas, tras confirmarlo.
+- Mantén pulsada una sesión para borrarla: aparece el menú con **Borrar sesión**
+  y, al confirmarlo, se elimina del servidor (con sus sesiones hijas) y se
+  cierra su pestaña si estaba abierta.
 - Arrastra hacia abajo en un chat para recargarlo desde el servidor.
 - Mantén pulsado un mensaje para copiarlo.
+- Mantén pulsada una pestaña para **Renombrar…**: el nombre se guarda en la
+  pestaña y, si es un chat, se manda también al servidor (`PATCH
+  /api/session/{id}`) para que la lista de sesiones lo enseñe. Un nombre vacío
+  devuelve el título del servidor.
 
 ### Chat
 
@@ -220,15 +230,46 @@ Cada pestaña de chat es una sesión de OpenCode.
   `max`…), que solo aparece si el modelo tiene variantes. El cambio se envía al
   servidor y vale para los siguientes turnos.
 - Escribe `/` en el compositor (o toca el botón de barra) y aparece la lista de
-  comandos de barra del servidor con su descripción; al elegir uno se completa
-  el texto y, al enviarlo, se ejecuta con `POST /api/session/{id}/command` en
-  vez de mandarse como mensaje al agente.
+  comandos de barra del servidor con su descripción, junto a los propios de la
+  app: **/compact** (compacta la conversación) y **/new** (abre una sesión). Al
+  elegir uno se completa el texto y, al enviarlo, se ejecuta en el servidor en
+  vez de mandarse como mensaje al agente: `/compact` con
+  `POST /api/session/{id}/compact` y cuerpo `{"delivery": "steer"}` —el esquema
+  solo admite `id` y `delivery`, y cualquier otra clave responde 400—, y los
+  demás con `POST /api/session/{id}/command`. El resumen se ve en el hilo
+  mientras se hace, con su símbolo de carga, y dice el error si falla.
 - Tocar en cualquier otra parte del chat (mensajes, cabecera) cierra el teclado;
   también al arrastrar la conversación.
-- El encabezado muestra el título, el estado (`running`, `idle`, `awaiting
-  permission`) y el botón **stop** para interrumpir una ejecución.
-- Los mensajes se agrupan por rol (`USER`, `ASSISTANT`, `TOOL`, `SYSTEM`); las
-  herramientas aparecen como bloques de código.
+- El encabezado muestra el título y el estado: `running` solo mientras el agente
+  trabaja de verdad, `ready` cuando ha terminado, además de `awaiting
+  permission` y `error`. El botón **stop** aparece únicamente mientras hay algo
+  que interrumpir. El estado se corrige también con lo que dice el propio hilo:
+  en cuanto el mensaje del agente llega cerrado y sin pasos en marcha, la
+  sesión pasa a `ready` aunque el aviso de fin del servidor no llegue.
+- El hilo se lee en el orden en que ocurrió: primero tu prompt y después el
+  trabajo del agente. El servidor no siempre devuelve los mensajes en orden, así
+  que la app los ordena por hora de creación y, cuando dos coinciden, el prompt
+  del usuario va antes que la respuesta.
+- Mientras el agente trabaja, el hilo se refresca cada poco y todo lo que hace se
+  ve en directo, con su símbolo de carga: lo que está pensando, cada herramienta
+  que llama y el texto que va escribiendo. Al terminar, los pasos se pliegan
+  solos para dejar limpia la conversación.
+- Los pasos del agente (razonamiento, herramientas y comandos de shell) son
+  bloques plegables: se despliegan solos mientras trabajan y, una vez
+  terminados, **un toque en cualquier parte del bloque** los abre o los cierra,
+  no solo la flecha. Plegados enseñan la primera línea del paso, así se reconoce
+  lo que hizo sin ocupar la pantalla.
+- Junto al botón de comandos hay un botón de **contexto**: enseña lo que ocupa
+  el contexto y lo que cabe (`24,3k/200k`, del que se deduce lo que queda) y se
+  tiñe de ámbar a partir del 70 % y de rojo del 90 %. Al tocarlo despliega lo
+  usado, lo que queda y el porcentaje, y **Compactar la conversación**, que hace
+  lo mismo que `/compact`. Lo usado sale de los tokens del último turno del
+  agente (entrada más caché leída más salida), contado desde la última
+  compactación; el tope, de `limit.context` del modelo elegido, y si el servidor
+  no lo publica solo se enseñan los tokens usados.
+- Tu prompt y la respuesta del agente son siempre bloques distintos y nunca se
+  pliegan: la respuesta se queda a la vista, separada del proceso que la
+  produjo, con su regla azul a la izquierda.
 - Cuando el agente pide permiso aparece una tarjeta ámbar con **Una vez**,
   **Siempre** y **Rechazar**.
 - Las pestañas inactivas acumulan un contador de mensajes sin leer.

@@ -438,6 +438,10 @@ final class AppModel: ObservableObject {
         "session.tool.called",
         "session.tool.success",
         "session.tool.failed",
+        "session.compaction.started",
+        "session.compaction.delta",
+        "session.compaction.ended",
+        "session.compaction.failed",
         "session.renamed",
         "permission.asked",
         "permission.replied",
@@ -454,7 +458,9 @@ final class AppModel: ObservableObject {
         "session.reasoning.delta",
         "session.tool.called",
         "session.tool.success",
-        "session.tool.failed"
+        "session.tool.failed",
+        "session.compaction.started",
+        "session.compaction.delta"
     ]
 
     private static let idleEvents: Set<String> = [
@@ -495,6 +501,15 @@ final class AppModel: ObservableObject {
         )
     }
 
+    /// El estado de una sesión dentro de un evento, venga como texto
+    /// (`"idle"`) o dentro de un objeto (`{"type": "idle"}`).
+    private static func statusString(_ value: JSONValue?) -> String? {
+        guard let value else { return nil }
+        return value.stringValue
+            ?? value["type"]?.stringValue
+            ?? value["status"]?.stringValue
+    }
+
     private func handle(event: ServerEvent) {
         if event.type.hasPrefix("pty.") {
             handlePtyEvent(event)
@@ -522,13 +537,17 @@ final class AppModel: ObservableObject {
 
         if event.type == "session.status" {
             let data = event.payload["data"]
-            let status = data?["status"]?.stringValue
-            let kind = data?["type"]?.stringValue
+            // El servidor no siempre pone el estado en el mismo sitio: puede
+            // venir como texto, como objeto o colgado de `status`.
+            let status = Self.statusString(data?["status"])
+                ?? Self.statusString(data?["type"])
+                ?? Self.statusString(data)
 
-            if status == "idle" || kind == "idle" {
+            if status == "idle" {
                 finishChatRun(chat)
-            } else if status == "running" || kind == "running" {
+            } else if status == "running" {
                 chat.markRunning()
+                scheduleRefresh(sessionID: sessionID)
             }
             return
         }
@@ -541,6 +560,14 @@ final class AppModel: ObservableObject {
 
         if Self.idleEvents.contains(event.type) || event.type == "session.idle" {
             finishChatRun(chat)
+            return
+        }
+
+        // La compactación terminó (o falló): se relee el hilo para enseñar su
+        // resumen, sin dar el turno por terminado, porque el agente puede
+        // seguir con lo que tenía entre manos.
+        if event.type == "session.compaction.ended" || event.type == "session.compaction.failed" {
+            scheduleRefresh(sessionID: sessionID)
             return
         }
 
@@ -594,13 +621,61 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Mientras el agente trabaja se refresca el hilo cada poco para que se vea
+    /// el proceso: lo que piensa, lo que ejecuta y sus símbolos de carga.
+    ///
+    /// No es un *debounce*: antes cada evento lo posponía, así que una
+    /// ejecución que no paraba de mandar deltas no llegaba a refrescar nunca y
+    /// en el chat solo aparecía el resultado final, de golpe.
     private func scheduleRefresh(sessionID: String) {
-        refreshTasks[sessionID]?.cancel()
+        guard refreshTasks[sessionID] == nil else { return }
+
         refreshTasks[sessionID] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            guard let self, !Task.isCancelled else { return }
-            await self.refreshChat(sessionID, countUnread: false)
+            var previous = ""
+            var quiet = 0
+
+            while !Task.isCancelled {
+                // Si el hilo lleva un rato sin cambiar, se sondea más despacio.
+                let wait: UInt64 = quiet >= 10 ? 1_500_000_000 : 400_000_000
+                try? await Task.sleep(nanoseconds: wait)
+                guard let self, !Task.isCancelled else { return }
+
+                await self.refreshChat(sessionID, countUnread: false)
+
+                let current = self.chatSignature(sessionID)
+                quiet = current == previous ? quiet + 1 : 0
+                previous = current
+
+                // Al terminar (o al pedir permiso) para el sondeo; el siguiente
+                // evento que vuelva a arrancar el agente lo pone otra vez.
+                guard let chat = self.chats[sessionID], chat.status.isRunning else { break }
+
+                // Ni un cambio en un buen rato y ningún paso en marcha: el
+                // turno ya terminó y el aviso de fin no llegó. Se suelta el
+                // estado para que no se quede el símbolo de carga para siempre.
+                if quiet >= 30, !chat.messages.contains(where: \.hasRunningStep) {
+                    chat.markIdle()
+                    break
+                }
+            }
+
+            self?.refreshTasks[sessionID] = nil
         }
+    }
+
+    /// Firma barata de lo que enseña un chat, para saber si el sondeo trae algo
+    /// nuevo o solo repite lo mismo.
+    private func chatSignature(_ sessionID: String) -> String {
+        guard let chat = chats[sessionID] else { return "" }
+        let last = chat.messages.last
+        return [
+            String(chat.messages.count),
+            last?.id ?? "",
+            String(last?.text.count ?? 0),
+            String(last?.blocks.count ?? 0),
+            String(last?.blocks.last?.body.count ?? 0),
+            String(last?.isFinished ?? true)
+        ].joined(separator: "-")
     }
 
     private func resyncActiveChat() async {
@@ -797,6 +872,9 @@ final class AppModel: ObservableObject {
     }
 
     func title(for item: TabItem) -> String {
+        if let custom = item.customTitle, !custom.isEmpty {
+            return custom
+        }
         if let override = item.titleOverride, !override.isEmpty {
             return override
         }
@@ -989,6 +1067,39 @@ final class AppModel: ObservableObject {
         let item = tabs.remove(at: index)
         tabs.insert(item, at: destination)
         persist()
+    }
+
+    /// Renombra una pestaña. Un nombre vacío vuelve al que da el servidor. Si
+    /// es una pestaña de chat, el nombre se manda también al servidor para que
+    /// la lista de sesiones lo enseñe; si el servidor no sabe renombrar, queda
+    /// solo en la pestaña.
+    func renameTab(_ id: UUID, to name: String) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        tabs[index].customTitle = trimmed.isEmpty ? nil : trimmed
+        persist()
+
+        guard case .chat(let sessionID) = tabs[index].tab, !trimmed.isEmpty else { return }
+
+        // El encabezado del chat enseña también el nombre elegido, haya o no
+        // un servidor que sepa renombrar sesiones.
+        chats[sessionID]?.title = trimmed
+
+        Task {
+            guard let client else { return }
+            _ = try? await client.renameSession(id: sessionID, title: trimmed)
+        }
+    }
+
+    /// Título visible de un chat: si su pestaña está renombrada a mano, manda el
+    /// nombre del usuario; si no, el que da el servidor.
+    func visibleTitle(for chat: ChatSessionModel) -> String {
+        if let item = tabs.first(where: { $0.tab.chatSessionID == chat.sessionID }),
+           let custom = item.customTitle, !custom.isEmpty {
+            return custom
+        }
+        return chat.title
     }
 
     func closeTab(_ id: UUID, terminate: Bool = false) {
@@ -1273,12 +1384,7 @@ final class AppModel: ObservableObject {
         if let command = matchCommand(in: chat.draft) {
             switch command.name.lowercased() {
             case "compact":
-                chat.draft = ""
-                do {
-                    try await client.compactSession(sessionID: sessionID)
-                } catch {
-                    chat.lastError = error.localizedDescription
-                }
+                await compact(sessionID: sessionID)
                 return
 
             case "new":
@@ -1293,6 +1399,23 @@ final class AppModel: ObservableObject {
         }
 
         await chat.send(client: client)
+
+        // Aunque el flujo de eventos tarde en anunciar el arranque, el sondeo
+        // del hilo deja ver el proceso del agente desde el primer momento.
+        if chat.status.isRunning {
+            scheduleRefresh(sessionID: sessionID)
+        }
+    }
+
+    /// Compacta la conversación: `POST /api/session/{id}/compact` con el
+    /// cuerpo `{"delivery": "steer"}`. Lo usan el comando `/compact` y el menú
+    /// de contexto de la cabecera.
+    func compact(sessionID: String) async {
+        guard let client, let chat = chats[sessionID] else { return }
+        await chat.compact(client: client)
+        if chat.status.isRunning {
+            scheduleRefresh(sessionID: sessionID)
+        }
     }
 
     /// Comandos propios de OpenCode que no publica `/api/command` pero que la

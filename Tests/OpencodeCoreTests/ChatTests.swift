@@ -111,6 +111,146 @@ final class ChatMessageParserTests: XCTestCase {
     func testInvalidPayloadReturnsNoMessages() {
         XCTAssertTrue(ChatMessageParser.messages(from: Data("nada".utf8)).isEmpty)
     }
+
+    func testPromptComesBeforeTheAnswerWhenTimesMatch() {
+        // El servidor puede devolver la respuesta pegada a la misma hora que el
+        // prompt; el hilo se ordena por hora y, si coincide, el prompt va antes.
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2000}}"#),
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":2000}}"#)
+        ])
+
+        XCTAssertEqual(messages.map(\.role), [.user, .assistant])
+    }
+
+    func testServerOrderNewestFirstIsReversed() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"a2","type":"assistant","content":[{"type":"text","text":"dos"}],"time":{"created":3000}}"#),
+            Fixture.json(#"{"id":"u2","type":"user","text":"segundo","time":{"created":2000}}"#),
+            Fixture.json(#"{"id":"a1","type":"assistant","content":[{"type":"text","text":"uno"}],"time":{"created":1000}}"#)
+        ])
+
+        XCTAssertEqual(messages.map(\.id), ["a1", "u2", "a2"])
+    }
+
+    func testMessagesWithoutTimeKeepTheirPlace() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hola"}"#),
+            Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"voy"}]}"#)
+        ])
+
+        XCTAssertEqual(messages.map(\.id), ["u", "a"])
+    }
+
+    func testAssistantBlocksSplitProcessAndAnswer() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json("""
+            {"id":"m","type":"assistant","time":{"created":1,"completed":2},"content":[
+              {"id":"p1","type":"reasoning","text":"pienso"},
+              {"id":"p2","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a"}},
+              {"id":"p3","type":"text","text":"hecho"}
+            ]}
+            """)
+        ])
+
+        let message = try XCTUnwrap(messages.first)
+        XCTAssertEqual(message.blocks.map(\.kind), [.reasoning, .tool, .text])
+        XCTAssertEqual(message.answer, "hecho")
+        XCTAssertEqual(message.steps.count, 2)
+        XCTAssertEqual(message.blocks[1].title, "bash")
+        XCTAssertTrue(message.blocks[1].body.contains("$ ls"))
+        XCTAssertTrue(message.blocks[1].body.contains("a"))
+        XCTAssertTrue(message.isFinished)
+        XCTAssertFalse(message.hasRunningStep)
+    }
+
+    func testRunningToolIsKeptAsAnOpenStep() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json("""
+            {"id":"m","type":"assistant","content":[
+              {"type":"tool","tool":"bash","state":{"status":"running","input":{"command":"bun test"}}}
+            ]}
+            """)
+        ])
+
+        let message = try XCTUnwrap(messages.first)
+        XCTAssertEqual(message.role, .assistant)
+        XCTAssertEqual(message.blocks.first?.status, .running)
+        XCTAssertTrue(message.hasRunningStep)
+        XCTAssertFalse(message.isFinished)
+        XCTAssertEqual(message.steps.count, 1)
+        XCTAssertTrue(message.answer.isEmpty)
+    }
+
+    func testFailedToolCarriesItsMessage() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json("""
+            {"id":"m","type":"assistant","content":[
+              {"type":"tool","tool":"bash","state":{"status":"error","error":{"message":"boom"}}}
+            ]}
+            """)
+        ])
+
+        let block = try XCTUnwrap(messages.first?.blocks.first)
+        XCTAssertEqual(block.status, .failed("boom"))
+        XCTAssertTrue(block.isFailed)
+        XCTAssertTrue(block.isFinished)
+    }
+
+    func testShellMessageBecomesAFinishedBlock() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"sh","type":"shell","command":"ls","output":{"content":"a"}}"#)
+        ])
+
+        let block = try XCTUnwrap(messages.first?.blocks.first)
+        XCTAssertEqual(block.kind, .shell)
+        XCTAssertEqual(block.body, "ls\na")
+        XCTAssertTrue(block.isFinished)
+    }
+}
+
+final class ChatRunStateTests: XCTestCase {
+    func testTurnIsFinishedWhenTheAgentClosedItsMessage() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2,"completed":3}}"#)
+        ])
+
+        XCTAssertTrue(ChatRunState.isFinished(messages))
+    }
+
+    func testTurnIsRunningWhileTheAgentMessageIsOpen() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"voy"}],"time":{"created":2}}"#)
+        ])
+
+        XCTAssertFalse(ChatRunState.isFinished(messages))
+    }
+
+    func testTurnIsRunningWhileAToolIsInFlight() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json("""
+            {"id":"a","type":"assistant","time":{"created":2},"content":[
+              {"type":"tool","tool":"bash","state":{"status":"running","input":{"command":"bun test"}}}
+            ]}
+            """)
+        ])
+
+        XCTAssertFalse(ChatRunState.isFinished(messages))
+    }
+
+    func testPromptWithoutAnswerIsNotFinished() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#)
+        ])
+
+        XCTAssertFalse(ChatRunState.isFinished(messages))
+    }
+
+    func testEmptyTranscriptIsNotFinished() {
+        XCTAssertFalse(ChatRunState.isFinished([]))
+    }
 }
 
 final class ServerSessionTests: XCTestCase {
@@ -201,7 +341,7 @@ final class ServerCatalogTests: XCTestCase {
         let model = try XCTUnwrap(ModelInfo.parse(Fixture.json("""
         {"id":"claude-sonnet-4","modelID":"sonnet","providerID":"anthropic",
          "name":"Claude Sonnet 4","variants":[{"id":"low"},{"id":"high"}],
-         "status":"active","enabled":true}
+         "status":"active","enabled":true,"limit":{"context":200000,"output":8192}}
         """)))
 
         XCTAssertEqual(model.id, "claude-sonnet-4")
@@ -209,6 +349,7 @@ final class ServerCatalogTests: XCTestCase {
         XCTAssertEqual(model.providerID, "anthropic")
         XCTAssertEqual(model.name, "Claude Sonnet 4")
         XCTAssertEqual(model.variants, ["low", "high"])
+        XCTAssertEqual(model.contextLimit, 200_000)
         XCTAssertTrue(model.isAvailable)
     }
 
@@ -227,6 +368,8 @@ final class ServerCatalogTests: XCTestCase {
         XCTAssertEqual(model.status, "active")
         XCTAssertTrue(model.enabled)
         XCTAssertTrue(model.variants.isEmpty)
+        XCTAssertNil(model.contextLimit)
+        XCTAssertNil(ModelInfo.parse(Fixture.json(#"{"id":"m","limit":{"context":0}}"#))?.contextLimit)
     }
 
     func testModelFallsBackToModelIDAndAvailability() throws {
@@ -316,5 +459,139 @@ final class ServerCatalogTests: XCTestCase {
         XCTAssertNil(SlashCommand.match(draft: "hola /init", commands: commands))
         XCTAssertNil(SlashCommand.match(draft: "/", commands: commands))
         XCTAssertNil(SlashCommand.match(draft: "sin barra", commands: commands))
+    }
+}
+
+
+final class ChatCompactionTests: XCTestCase {
+    func testRunningCompactionIsShownWhileItSummarises() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"compacta","time":{"created":1}}"#),
+            Fixture.json("""
+            {"id":"c","type":"compaction","status":"running","reason":"manual",
+             "summary":"","time":{"created":2}}
+            """)
+        ])
+
+        let message = try XCTUnwrap(messages.last)
+        XCTAssertEqual(message.role, .system)
+        XCTAssertEqual(message.compaction, .running)
+        XCTAssertEqual(message.blocks.first?.status, .running)
+        XCTAssertFalse(message.isFinished)
+        XCTAssertFalse(ChatRunState.isFinished(messages))
+        XCTAssertEqual(message.text, "Compactando la conversación…")
+    }
+
+    func testFailedCompactionSaysWhy() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json("""
+            {"id":"c","type":"compaction","status":"failed","reason":"manual",
+             "error":{"type":"provider","message":"sin cuota"},"time":{"created":2}}
+            """)
+        ])
+
+        let message = try XCTUnwrap(messages.first)
+        XCTAssertEqual(message.compaction, .failed("sin cuota"))
+        XCTAssertEqual(message.blocks.first?.status, .failed("sin cuota"))
+        XCTAssertEqual(message.blocks.first?.body, "La compactación falló: sin cuota")
+        XCTAssertEqual(message.text, "La compactación falló: sin cuota")
+    }
+
+    func testCompletedCompactionWithoutSummaryStillShows() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"c","type":"compaction","status":"completed","reason":"manual","summary":"","time":{"created":2}}"#)
+        ])
+
+        let message = try XCTUnwrap(messages.first)
+        XCTAssertEqual(message.compaction, .completed)
+        XCTAssertEqual(message.text, "Conversación compactada")
+    }
+
+    func testFinishedCompactionEndsTheTurn() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2,"completed":3}}"#),
+            Fixture.json(#"{"id":"c","type":"compaction","status":"completed","reason":"manual","summary":"resumen","time":{"created":4}}"#)
+        ])
+
+        XCTAssertTrue(ChatRunState.isFinished(messages))
+    }
+}
+
+
+final class ChatContextTests: XCTestCase {
+    func testUsedTokensComeFromTheLastTurn() {
+        let values = [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json("""
+            {"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],
+             "time":{"created":2,"completed":3},
+             "tokens":{"input":1000,"output":250,"reasoning":10,"cache":{"read":3000,"write":500}}}
+            """)
+        ]
+
+        XCTAssertEqual(ChatContextReader.usedTokens(from: values), 4_250)
+    }
+
+    func testCompactionRestartsTheContext() {
+        let values = [
+            Fixture.json("""
+            {"id":"a1","type":"assistant","content":[{"type":"text","text":"antes"}],
+             "time":{"created":2,"completed":3},
+             "tokens":{"input":90000,"output":1000,"reasoning":0,"cache":{"read":0,"write":0}}}
+            """),
+            Fixture.json("""
+            {"id":"c","type":"compaction","status":"completed","reason":"manual",
+             "summary":"resumen","time":{"created":5}}
+            """),
+            Fixture.json("""
+            {"id":"a2","type":"assistant","content":[{"type":"text","text":"después"}],
+             "time":{"created":6,"completed":7},
+             "tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}}
+            """)
+        ]
+
+        XCTAssertEqual(ChatContextReader.usedTokens(from: values), 12)
+    }
+
+    func testRightAfterCompactingTheSummaryIsEstimated() {
+        let summary = String(repeating: "a", count: 400)
+        let values = [
+            Fixture.json(#"{"id":"c","type":"compaction","status":"completed","reason":"manual","summary":"\#(summary)","time":{"created":5}}"#)
+        ]
+
+        XCTAssertEqual(ChatContextReader.usedTokens(from: values), 100)
+    }
+
+    func testWithoutTokensThereIsNothingToShow() {
+        let values = [Fixture.json(#"{"id":"u","type":"user","text":"hola","time":{"created":1}}"#)]
+        XCTAssertNil(ChatContextReader.usedTokens(from: values))
+        XCTAssertNil(ChatContextReader.usedTokens(from: []))
+    }
+
+    func testUsageRemainingAndPercent() {
+        let usage = ChatContextUsage(used: 50_000, limit: 200_000)
+        XCTAssertEqual(usage.remaining, 150_000)
+        XCTAssertEqual(usage.percent, 25)
+
+        let full = ChatContextUsage(used: 260_000, limit: 200_000)
+        XCTAssertEqual(full.remaining, 0)
+        XCTAssertEqual(full.percent, 100)
+
+        let unknown = ChatContextUsage(used: 10, limit: nil)
+        XCTAssertNil(unknown.remaining)
+        XCTAssertNil(unknown.percent)
+    }
+
+    func testShortNumbers() {
+        withLanguage(.spanish) {
+            XCTAssertEqual(ChatContextUsage.short(816), "816")
+            XCTAssertEqual(ChatContextUsage.short(24_300), "24,3k")
+            XCTAssertEqual(ChatContextUsage.short(200_000), "200k")
+        }
+
+        withLanguage(.english) {
+            XCTAssertEqual(ChatContextUsage.short(24_300), "24.3k")
+        }
     }
 }

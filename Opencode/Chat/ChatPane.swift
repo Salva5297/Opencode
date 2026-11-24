@@ -49,7 +49,7 @@ struct ChatPane: View {
             }
 
             HStack(spacing: 8) {
-                Text(chat.title)
+                Text(app.visibleTitle(for: chat))
                     .font(OCTheme.mono(15, weight: .medium))
                     .foregroundStyle(OCTheme.textBright)
                     .lineLimit(1)
@@ -85,6 +85,12 @@ struct ChatPane: View {
                             .id(message.id)
                     }
 
+                    // Mientras el agente trabaja, el hilo lo dice con un
+                    // símbolo de carga aunque todavía no haya escrito nada.
+                    if chat.status.isRunning {
+                        ChatWorkingRow()
+                    }
+
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
@@ -96,8 +102,8 @@ struct ChatPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            .onChange(of: chat.messages.last?.id) { _, _ in
-                withAnimation {
+            .onChange(of: scrollSignature) { _, _ in
+                withAnimation(.easeOut(duration: 0.18)) {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
@@ -105,6 +111,21 @@ struct ChatPane: View {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
+    }
+
+    /// Cambia con cada trozo nuevo del hilo (texto, paso o estado), no solo
+    /// cuando entra un mensaje: así la vista sigue al agente que escribe.
+    private var scrollSignature: String {
+        let last = chat.messages.last
+        return [
+            String(chat.messages.count),
+            last?.id ?? "",
+            String(last?.text.count ?? 0),
+            String(last?.blocks.count ?? 0),
+            String(last?.blocks.last?.body.count ?? 0),
+            String(last?.isFinished ?? true),
+            String(chat.status.isRunning)
+        ].joined(separator: "|")
     }
 
     private var emptyState: some View {
@@ -135,7 +156,8 @@ struct ChatPane: View {
 
     /// Fila sobre el compositor con lo que se puede elegir para la sesión:
     /// agente, modelo y, si el modelo lo admite, su potencia (`default`,
-    /// `low`, `high`, `max`…).
+    /// `low`, `high`, `max`…), el contexto que se lleva y el botón de
+    /// comandos.
     private var configBar: some View {
         HStack(spacing: 6) {
             agentMenu
@@ -149,6 +171,8 @@ struct ChatPane: View {
                     .controlSize(.mini)
                     .tint(OCTheme.textSecondary)
             }
+
+            contextMenu
 
             Button {
                 let draft = chat.draft
@@ -287,7 +311,11 @@ struct ChatPane: View {
         Task { await app.selectModel(ref, sessionID: chat.sessionID) }
     }
 
-    private func configChip(symbol: String, text: String) -> some View {
+    private func configChip(
+        symbol: String,
+        text: String,
+        tint: Color = OCTheme.textSecondary
+    ) -> some View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.system(size: 9, weight: .semibold))
@@ -295,7 +323,7 @@ struct ChatPane: View {
                 .font(OCTheme.mono(10, weight: .medium))
                 .lineLimit(1)
         }
-        .foregroundStyle(OCTheme.textSecondary)
+        .foregroundStyle(tint)
         .padding(.horizontal, 7)
         .padding(.vertical, 4)
         .background(
@@ -306,6 +334,68 @@ struct ChatPane: View {
             RoundedRectangle(cornerRadius: OCTheme.radiusChip, style: .continuous)
                 .stroke(OCTheme.borderSoft, lineWidth: 1)
         )
+    }
+
+    // MARK: - Contexto
+
+    /// Lo que ocupa el contexto y lo que cabe: los tokens del último turno y
+    /// el tope que publica el modelo elegido.
+    private var contextUsage: ChatContextUsage? {
+        guard let used = chat.contextUsed else { return nil }
+        return ChatContextUsage(used: used, limit: selectedModel?.contextLimit)
+    }
+
+    /// `24,3k/200k`: lo usado y el total, del que se deduce lo que queda.
+    private var contextLabel: String {
+        guard let usage = contextUsage else { return "—" }
+        guard let limit = usage.limit else { return ChatContextUsage.short(usage.used) }
+        return "\(ChatContextUsage.short(usage.used))/\(ChatContextUsage.short(limit))"
+    }
+
+    /// Se tiñe al acercarse al tope: ámbar a partir del 70 %, rojo del 90 %.
+    private var contextTint: Color {
+        guard let percent = contextUsage?.percent else { return OCTheme.textSecondary }
+        if percent >= 90 { return OCTheme.red }
+        if percent >= 70 { return OCTheme.amber }
+        return OCTheme.textSecondary
+    }
+
+    /// El contexto, con lo usado y lo que queda, y el atajo para compactar.
+    private var contextMenu: some View {
+        Menu {
+            let usage = contextUsage
+
+            if let usage {
+                if let limit = usage.limit {
+                    Text("\(app.t("Usado", "Used")): \(ChatContextUsage.short(usage.used)) / \(ChatContextUsage.short(limit))\(usage.percent.map { " · \($0) %" } ?? "")")
+                    Text("\(app.t("Queda", "Left")): \(ChatContextUsage.short(usage.remaining ?? 0))")
+                } else {
+                    Text("\(app.t("Usado", "Used")): \(ChatContextUsage.short(usage.used))")
+                    Text(app.t("El servidor no publica el tope del modelo.", "The server publishes no model limit."))
+                }
+            } else {
+                Text(app.t("Todavía no hay tokens de un turno.", "No tokens from a turn yet."))
+            }
+
+            Divider()
+
+            Button {
+                Task { await app.compact(sessionID: chat.sessionID) }
+            } label: {
+                Label(
+                    app.t("Compactar la conversación", "Compact the conversation"),
+                    systemImage: "rectangle.compress.vertical"
+                )
+            }
+            .disabled(chat.messages.isEmpty || chat.isSending)
+        } label: {
+            configChip(
+                symbol: "gauge.with.dots.needle.67percent",
+                text: contextLabel,
+                tint: contextTint
+            )
+        }
+        .accessibilityLabel(app.t("Contexto de la conversación", "Conversation context"))
     }
 
     // MARK: - Comandos de barra
@@ -322,12 +412,13 @@ struct ChatPane: View {
 
     private var slashMatches: [SlashCommand] {
         guard let query = slashQuery, !app.allCommands.isEmpty else { return [] }
-        guard !query.isEmpty else { return app.commands }
+        // Los comandos propios de la app (`/compact`, `/new`) van en la lista
+        // junto a los que publica el servidor.
+        guard !query.isEmpty else { return app.allCommands }
 
         let lowered = query.lowercased()
-        return app.commands
+        return app.allCommands
             .filter { $0.name.lowercased().hasPrefix(lowered) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     private var slashMenu: some View {
@@ -498,18 +589,18 @@ struct ChatPane: View {
         !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isSending
     }
 
+    /// «running» solo mientras el agente trabaja de verdad; en cuanto termina,
+    /// la sesión queda «ready» y el botón de parar desaparece.
     private var statusLabel: String {
         switch chat.status {
         case .running:
             return "running"
         case .awaitingPermission:
             return "awaiting permission"
-        case .idle:
-            return "idle"
         case .failed:
             return "error"
-        case .unknown:
-            return "idle"
+        case .idle, .unknown:
+            return "ready"
         }
     }
 
@@ -529,88 +620,331 @@ struct ChatPane: View {
     }
 }
 
+/// Un mensaje del hilo. El prompt del usuario y la respuesta del agente son
+/// bloques distintos y siempre desplegados; el proceso del agente (lo que
+/// piensa y lo que ejecuta) va en bloques que se pliegan solos al terminar y
+/// que se pueden abrir y cerrar a mano.
 struct ChatMessageRow: View {
     @EnvironmentObject private var app: AppModel
     let message: ChatMessage
 
     var body: some View {
+        switch message.role {
+        case .user:
+            userRow
+        case .assistant:
+            assistantRow
+        case .tool, .system:
+            stepRow
+        }
+    }
+
+    // MARK: - Prompt del usuario
+
+    private var userRow: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(roleLabel)
+            Text("user")
                 .font(OCTheme.mono(9, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(1.2)
-                .foregroundStyle(roleColor)
+                .foregroundStyle(OCTheme.accent)
 
             Text(message.text)
-                .font(message.role == .tool ? OCTheme.mono(11) : OCTheme.mono(13))
+                .font(OCTheme.mono(13))
                 .foregroundStyle(OCTheme.textPrimary)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let timestamp = message.timestamp {
-                Text(timestamp, style: .time)
-                    .font(OCTheme.mono(9))
-                    .foregroundStyle(OCTheme.textFaint)
-            }
+            timestampLabel
         }
-        .padding(message.role == .tool || message.role == .user ? 10 : 0)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background)
-        .overlay(border)
-        .contextMenu {
-            Button {
-                UIPasteboard.general.string = message.text
-                Haptics.tap()
-            } label: {
-                Label(app.t("Copiar", "Copy"), systemImage: "doc.on.doc")
+        .background(
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .fill(OCTheme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .stroke(OCTheme.border, lineWidth: 1)
+        )
+        .contextMenu { copyMenu }
+    }
+
+    // MARK: - Agente: proceso plegable y respuesta fija
+
+    private var assistantRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !message.steps.isEmpty {
+                HStack(spacing: 6) {
+                    OCEyebrow(text: app.t("Proceso", "Process"))
+
+                    if !message.isFinished {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(OCTheme.amber)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+
+                ForEach(message.steps) { block in
+                    ChatStepView(block: block)
+                }
             }
+
+            if !answerText.isEmpty {
+                ChatAnswerBlock(text: answerText)
+            }
+
+            timestampLabel
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu { copyMenu }
     }
 
-    private var roleLabel: String {
-        switch message.role {
-        case .user:
-            return "user"
-        case .assistant:
-            return "assistant"
-        case .tool:
-            return "tool"
-        case .system:
-            return "system"
-        }
+    /// La respuesta se toma del texto del mensaje y nunca de los pasos, para
+    /// que el proceso no se cuele en el bloque de la respuesta.
+    private var answerText: String {
+        message.blocks.isEmpty ? message.text : message.answer
     }
 
-    private var roleColor: Color {
-        switch message.role {
-        case .user:
-            return OCTheme.accent
-        case .assistant:
-            return OCTheme.textMuted
-        case .tool:
-            return OCTheme.amber
-        case .system:
-            return OCTheme.textFaint
+    // MARK: - Shell y avisos del sistema
+
+    private var stepRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(blocks) { block in
+                ChatStepView(block: block)
+            }
+
+            timestampLabel
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contextMenu { copyMenu }
     }
 
-    private var background: Color {
-        switch message.role {
-        case .user:
-            return OCTheme.surface
-        case .tool:
-            return OCTheme.surfaceRaised
-        case .assistant, .system:
-            return .clear
-        }
+    private var blocks: [ChatBlock] {
+        guard message.blocks.isEmpty else { return message.blocks }
+        return [
+            ChatBlock(
+                id: message.id,
+                kind: message.role == .tool ? .shell : .note,
+                title: message.role.rawValue,
+                body: message.text
+            )
+        ]
     }
 
     @ViewBuilder
-    private var border: some View {
-        if message.role == .user || message.role == .tool {
-            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
-                .stroke(OCTheme.border, lineWidth: 1)
+    private var timestampLabel: some View {
+        if let timestamp = message.timestamp {
+            Text(timestamp, style: .time)
+                .font(OCTheme.mono(9))
+                .foregroundStyle(OCTheme.textFaint)
         }
+    }
+
+    private var copyMenu: some View {
+        Button {
+            UIPasteboard.general.string = message.text
+            Haptics.tap()
+        } label: {
+            Label(app.t("Copiar", "Copy"), systemImage: "doc.on.doc")
+        }
+    }
+}
+
+/// Un paso del agente: razonamiento, herramienta o shell. Se despliega solo
+/// mientras trabaja y se pliega al terminar; el toque manda a partir de ahí.
+struct ChatStepView: View {
+    @EnvironmentObject private var app: AppModel
+    let block: ChatBlock
+
+    /// Lo que eligió el usuario. `nil` sigue la regla automática: desplegado
+    /// mientras el paso trabaja, plegado cuando ya terminó.
+    @State private var toggled: Bool?
+
+    private var isExpanded: Bool { toggled ?? block.isRunning }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+
+            if isExpanded, !block.body.isEmpty {
+                // El cuerpo no se selecciona a mano: los toques pliegan el
+                // bloque, y su texto se copia entero desde el menú.
+                Text(block.body)
+                    .font(OCTheme.mono(11))
+                    .foregroundStyle(OCTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .contextMenu {
+                        Button {
+                            UIPasteboard.general.string = block.body
+                            Haptics.tap()
+                        } label: {
+                            Label(app.t("Copiar", "Copy"), systemImage: "doc.on.doc")
+                        }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .fill(OCTheme.surfaceRaised)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                .stroke(block.isFailed ? OCTheme.red.opacity(0.35) : OCTheme.border, lineWidth: 1)
+        )
+        // Todo el bloque pliega y despliega: el encabezado, la flecha y el
+        // propio cuerpo, no solo el botón de la flecha.
+        .contentShape(
+            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+        )
+        .onTapGesture { toggle() }
+        .animation(.easeInOut(duration: 0.18), value: block.isRunning)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(app.t("Pliega o despliega el bloque.", "Collapses or expands the block."))
+    }
+
+    private func toggle() {
+        Haptics.selection()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            toggled = !isExpanded
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(OCTheme.textMuted)
+                .frame(width: 8)
+
+            statusGlyph
+
+            Text(title)
+                .font(OCTheme.mono(9, weight: .semibold))
+                .textCase(.uppercase)
+                .tracking(1)
+                .foregroundStyle(tint)
+                .lineLimit(1)
+
+            if !isExpanded, let preview {
+                Text(preview)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textFaint)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var statusGlyph: some View {
+        switch block.status {
+        case .running:
+            ProgressView()
+                .controlSize(.mini)
+                .tint(OCTheme.amber)
+        case .failed:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(OCTheme.red)
+        case .done:
+            Image(systemName: "checkmark")
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(OCTheme.green.opacity(0.85))
+        }
+    }
+
+    private var title: String {
+        switch block.kind {
+        case .reasoning:
+            return app.t("razonamiento", "reasoning")
+        case .tool, .note:
+            return block.title
+        case .shell:
+            return "shell"
+        case .text:
+            return app.t("respuesta", "answer")
+        }
+    }
+
+    private var tint: Color {
+        switch block.kind {
+        case .reasoning, .note:
+            return OCTheme.textSecondary
+        case .tool, .shell:
+            return OCTheme.amber
+        case .text:
+            return OCTheme.textMuted
+        }
+    }
+
+    /// Primera línea del paso, para reconocerlo con el bloque plegado.
+    private var preview: String? {
+        guard let line = block.body.split(separator: "\n").first else { return nil }
+        let text = line.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+}
+
+/// La respuesta del agente. Va aparte del proceso, siempre desplegada y sin
+/// control de plegado: nunca deja de verse.
+struct ChatAnswerBlock: View {
+    @EnvironmentObject private var app: AppModel
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Rectangle()
+                .fill(OCTheme.accent)
+                .frame(width: 2)
+
+            VStack(alignment: .leading, spacing: 6) {
+                OCEyebrow(text: app.t("Respuesta", "Answer"))
+
+                Text(text)
+                    .font(OCTheme.mono(13))
+                    .foregroundStyle(OCTheme.textPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Fila mientras el agente trabaja: el símbolo de carga que dice que el hilo
+/// sigue vivo aunque todavía no haya un paso que enseñar.
+struct ChatWorkingRow: View {
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.mini)
+                .tint(OCTheme.amber)
+
+            Text(app.t("El agente está trabajando…", "The agent is working…"))
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.textSecondary)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
     }
 }
 

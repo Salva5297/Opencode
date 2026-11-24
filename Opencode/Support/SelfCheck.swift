@@ -108,6 +108,43 @@ enum SelfCheck {
                 let messages = ChatMessageParser.messages(from: data)
                 return messages.count == 1 && messages[0].text == "uno\n\ndos"
             },
+            check("El prompt va antes que la respuesta") {
+                let data = Data("""
+                {"data":[
+                  {"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2000}},
+                  {"id":"u","type":"user","text":"hazlo","time":{"created":2000}}
+                ]}
+                """.utf8)
+                return ChatMessageParser.messages(from: data).map(\.role) == [.user, .assistant]
+            },
+            check("El proceso del agente va en bloques") {
+                let data = Data("""
+                {"data":[{"id":"m","type":"assistant","time":{"completed":2},"content":[
+                  {"type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"ls"}}},
+                  {"type":"text","text":"hecho"}
+                ]}]}
+                """.utf8)
+                guard let message = ChatMessageParser.messages(from: data).first else { return false }
+                return message.steps.count == 1
+                    && message.blocks.first?.title == "bash"
+                    && message.answer == "hecho"
+            },
+            check("El hilo dice cuándo terminó el turno") {
+                let finished = Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+                  {"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2,"completed":3}}
+                ]}
+                """.utf8)
+                let running = Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+                  {"id":"a","type":"assistant","content":[{"type":"text","text":"voy"}],"time":{"created":2}}
+                ]}
+                """.utf8)
+                return ChatRunState.isFinished(ChatMessageParser.messages(from: finished))
+                    && !ChatRunState.isFinished(ChatMessageParser.messages(from: running))
+            },
             check("Modelo: variantes y proveedor") {
                 let value = JSONValue.parse(Data("""
                 {"id":"claude-sonnet-4","modelID":"sonnet","providerID":"anthropic","name":"Claude Sonnet 4","variants":[{"id":"low"},{"id":"high"}],"status":"active","enabled":true}
@@ -286,6 +323,46 @@ enum SelfCheck {
                 return entry.isChild(of: "config/agents")
                     && !entry.isChild(of: "config")
                     && entry.name == "builder.md"
+            },
+            check("Compactación: se ve en marcha y dice por qué falla") {
+                let running = Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"compacta","time":{"created":1}},
+                  {"id":"c","type":"compaction","status":"running","reason":"manual","summary":"","time":{"created":2}}
+                ]}
+                """.utf8)
+                let failed = Data("""
+                {"data":[{"id":"c","type":"compaction","status":"failed","reason":"manual","error":{"type":"provider","message":"sin cuota"},"time":{"created":2}}]}
+                """.utf8)
+                let messages = ChatMessageParser.messages(from: running)
+                let broken = ChatMessageParser.messages(from: failed)
+                return messages.last?.compaction == .running
+                    && !ChatRunState.isFinished(messages)
+                    && broken.first?.compaction == .failed("sin cuota")
+            },
+            check("/compact: el cuerpo solo lleva delivery") {
+                let data = try JSONValue.data(from: OpenCodeClient.compactPayload())
+                return JSONValue.parse(data)?["delivery"]?.stringValue == "steer"
+                    && JSONValue.parse(data)?["steer"] == nil
+            },
+            check("Contexto: tokens del último turno") {
+                let data = Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"hola","time":{"created":1}},
+                  {"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],
+                   "time":{"created":2,"completed":3},
+                   "tokens":{"input":1000,"output":250,"reasoning":0,"cache":{"read":3000,"write":0}}}
+                ]}
+                """.utf8)
+                let values = JSONValue.parse(data)?["data"]?.arrayValue ?? []
+                return ChatContextReader.usedTokens(from: values) == 4_250
+                    && ChatContextUsage(used: 24_300, limit: 200_000).remaining == 175_700
+                    && ChatContextUsage(used: 24_300, limit: 200_000).percent == 12
+                    && ChatContextUsage.short(24_300).hasSuffix("k")
+            },
+            check("Modelo: el tope del contexto se lee de limit") {
+                let value = JSONValue.parse(Data(#"{"id":"m","limit":{"context":200000,"output":8192}}"#.utf8))
+                return value.flatMap(ModelInfo.parse)?.contextLimit == 200_000
             },
             check("Visor: una línea de Markdown por línea de texto") {
                 let text = "# Título\n\n```\ncode\n```\ntexto"

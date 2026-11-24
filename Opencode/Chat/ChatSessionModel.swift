@@ -16,6 +16,18 @@ final class ChatSessionModel: ObservableObject {
     @Published var lastError: String?
     @Published var loaded = false
 
+    /// Tokens que ocupa el contexto de la conversación. El tope lo pone el
+    /// modelo elegido y lo pone la vista, con el catálogo del servidor.
+    @Published var contextUsed: Int?
+
+    /// Compactación pedida desde la app y todavía sin terminar. Mientras dura
+    /// la sesión sigue ejecutando, aunque el último mensaje del hilo sea el de
+    /// antes: así el hilo se sigue sondeando y se ve el resumen en marcha.
+    @Published var isCompacting = false
+    /// Compactación que ya estaba en el hilo al pedir la nueva. La nueva se
+    /// reconoce porque trae otro id.
+    private var compactionBaseline: String?
+
     /// Agente y modelo que la sesión usa en el servidor. Se leen del propio
     /// servidor y se cambian con `POST /api/session/{id}/agent|model`.
     @Published var agentID: String?
@@ -33,10 +45,33 @@ final class ChatSessionModel: ObservableObject {
         do {
             let values = try await client.messages(sessionID: sessionID)
             messages = ChatMessageParser.messages(from: values)
+            contextUsed = ChatContextReader.usedTokens(from: values)
             loaded = true
             lastError = nil
+            settleCompaction()
+            reconcileStatus()
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// El hilo manda sobre el estado: si el agente ya cerró su mensaje y no
+    /// queda ningún paso trabajando, la sesión no está ejecutando aunque el
+    /// aviso de fin no haya llegado o se haya perdido.
+    func reconcileStatus() {
+        guard status.isRunning, !isCompacting, ChatRunState.isFinished(messages) else { return }
+        markIdle()
+    }
+
+    /// Deja de esperar la compactación pedida cuando la nueva ya está en el
+    /// hilo y ha terminado (o ha fallado y lo dice).
+    private func settleCompaction() {
+        guard isCompacting else { return }
+        guard let compaction = messages.last(where: { $0.compaction != nil }) else { return }
+        guard compaction.id != compactionBaseline else { return }
+        if compaction.compaction?.isRunning == false {
+            isCompacting = false
+            compactionBaseline = nil
         }
     }
 
@@ -114,6 +149,32 @@ final class ChatSessionModel: ObservableObject {
         do {
             try await client.sendPrompt(sessionID: sessionID, text: text)
             draft = ""
+            await refresh(client: client)
+            // El turno acaba de empezar: el servidor puede tardar en publicar
+            // el mensaje del agente, así que se marca en marcha al leer el
+            // hilo, no antes (así la lectura no lo deja en «ready»).
+            status = .running
+        } catch {
+            lastError = error.localizedDescription
+        }
+
+        isSending = false
+    }
+
+    /// Compacta la conversación (`/compact`). El servidor encola el resumen y
+    /// lo ejecuta él: la pestaña se pone en marcha para enseñar el proceso y,
+    /// en cuanto el resumen aparece en el hilo, deja de esperar.
+    func compact(client: OpenCodeClient) async {
+        guard !isSending else { return }
+
+        isSending = true
+        lastError = nil
+
+        do {
+            try await client.compactSession(sessionID: sessionID)
+            draft = ""
+            compactionBaseline = messages.last(where: { $0.compaction != nil })?.id
+            isCompacting = true
             status = .running
             await refresh(client: client)
         } catch {
@@ -171,5 +232,9 @@ final class ChatSessionModel: ObservableObject {
         if permissions.isEmpty {
             status = .idle
         }
+        // El turno terminó: si la compactación no llegó a verse, se deja de
+        // esperar para que no quede el símbolo de carga para siempre.
+        isCompacting = false
+        compactionBaseline = nil
     }
 }

@@ -11,6 +11,9 @@ struct ModelInfo: Identifiable, Hashable {
     var variants: [String]
     var status: String
     var enabled: Bool
+    /// Tokens que caben en el contexto del modelo. El servidor no siempre lo
+    /// publica: sin él, la cabecera del chat enseña los tokens usados solos.
+    var contextLimit: Int?
 
     var isAvailable: Bool {
         enabled && status != "deprecated"
@@ -27,6 +30,8 @@ struct ModelInfo: Identifiable, Hashable {
             return trimmed.isEmpty ? nil : trimmed
         } ?? []
 
+        let contextLimit = value["limit"]?["context"]?.intValue
+
         return ModelInfo(
             id: id,
             modelID: value["modelID"]?.stringValue ?? id,
@@ -34,7 +39,8 @@ struct ModelInfo: Identifiable, Hashable {
             name: value["name"]?.stringValue ?? id,
             variants: variants,
             status: value["status"]?.stringValue ?? "active",
-            enabled: value["enabled"]?.boolValue ?? true
+            enabled: value["enabled"]?.boolValue ?? true,
+            contextLimit: contextLimit.map { $0 > 0 ? $0 : nil } ?? nil
         )
     }
 }

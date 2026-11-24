@@ -141,10 +141,19 @@ struct TabItem: Identifiable, Hashable, Codable {
     let id: UUID
     var tab: Tab
     var titleOverride: String?
+    /// Nombre que puso el usuario con «Renombrar»; manda sobre el del servidor
+    /// y sobre el que la app cachea en `titleOverride`.
+    var customTitle: String?
 
-    init(id: UUID = UUID(), tab: Tab, titleOverride: String? = nil) {
+    init(
+        id: UUID = UUID(),
+        tab: Tab,
+        titleOverride: String? = nil,
+        customTitle: String? = nil
+    ) {
         self.id = id
         self.tab = tab
         self.titleOverride = titleOverride
+        self.customTitle = customTitle
     }
 }

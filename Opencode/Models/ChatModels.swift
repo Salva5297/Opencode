@@ -42,6 +42,50 @@ struct PermissionRequest: Identifiable, Hashable {
     }
 }
 
+/// Un paso de un mensaje: lo que el agente piensa, la herramienta que llama y
+/// el texto que contesta. La vista los pinta por separado para que el proceso
+/// se pueda plegar y la respuesta quede siempre a la vista.
+struct ChatBlock: Identifiable, Hashable {
+    enum Kind: String, Hashable {
+        /// Texto de la respuesta.
+        case text
+        /// Razonamiento del agente.
+        case reasoning
+        /// Llamada a una herramienta con su entrada y su salida.
+        case tool
+        /// Comando de shell del servidor.
+        case shell
+        /// Aviso del sistema o compactación.
+        case note
+    }
+
+    enum Status: Hashable {
+        case running
+        case done
+        case failed(String)
+    }
+
+    var id: String
+    var kind: Kind
+    var title: String
+    var body: String
+    var status: Status = .done
+
+    var isRunning: Bool {
+        if case .running = status { return true }
+        return false
+    }
+
+    var isFailed: Bool {
+        if case .failed = status { return true }
+        return false
+    }
+
+    /// El paso ya no trabaja: la vista lo pliega sola. Mientras trabaja se
+    /// queda desplegado.
+    var isFinished: Bool { !isRunning }
+}
+
 struct ChatMessage: Identifiable, Hashable {
     enum Role: String {
         case user
@@ -50,10 +94,49 @@ struct ChatMessage: Identifiable, Hashable {
         case system
     }
 
+    /// Cómo va una compactación de la conversación (`type: "compaction"`). El
+    /// servidor la escribe en el hilo con su propio estado, así que se puede
+    /// enseñar el resumen en marcha y decir por qué falló.
+    enum Compaction: Hashable {
+        case running
+        case completed
+        case failed(String)
+
+        var isRunning: Bool {
+            if case .running = self { return true }
+            return false
+        }
+    }
+
     var id: String
     var role: Role
     var text: String
     var timestamp: Date?
+    /// El mensaje partido en pasos. Vacío en los que no se dividen.
+    var blocks: [ChatBlock] = []
+    /// El servidor ya cerró el mensaje (`time.completed`).
+    var isFinished: Bool = true
+    /// Solo en las compactaciones: su estado en el servidor.
+    var compaction: Compaction?
+
+    /// La respuesta: solo el texto, sin el proceso que lo produjo.
+    var answer: String {
+        blocks
+            .filter { $0.kind == .text }
+            .map(\.body)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .joined(separator: "\n\n")
+    }
+
+    /// El proceso: razonamiento, herramientas y shell, en su orden.
+    var steps: [ChatBlock] {
+        blocks.filter { $0.kind != .text }
+    }
+
+    /// Hay algún paso trabajando ahora mismo.
+    var hasRunningStep: Bool {
+        blocks.contains(where: \.isRunning)
+    }
 }
 
 enum ChatStatus: Equatable {
@@ -89,16 +172,159 @@ enum ChatStatus: Equatable {
     }
 }
 
+/// Lo que el propio hilo dice del trabajo del agente, sin depender de los
+/// avisos del servidor.
+enum ChatRunState {
+    /// El turno terminó: el último mensaje no es del usuario y el del agente
+    /// está cerrado, sin ningún paso en marcha. Una compactación en marcha
+    /// también cuenta como trabajo del agente: el turno sigue vivo.
+    static func isFinished(_ messages: [ChatMessage]) -> Bool {
+        guard let last = messages.last, last.role != .user else { return false }
+        if last.hasRunningStep { return false }
+        guard let assistant = messages.last(where: { $0.role == .assistant }) else {
+            return false
+        }
+        return assistant.isFinished && !assistant.hasRunningStep
+    }
+}
+
+/// Cuánto contexto lleva la conversación: lo que el último turno del agente
+/// metió en el modelo y lo que cabe en él.
+struct ChatContextUsage: Equatable {
+    var used: Int
+    var limit: Int?
+
+    /// Lo que queda por usar, cuando el servidor publica el tope.
+    var remaining: Int? {
+        guard let limit else { return nil }
+        return max(0, limit - used)
+    }
+
+    /// Proporción usada, de 0 a 1.
+    var fraction: Double? {
+        guard let limit, limit > 0 else { return nil }
+        return min(1, Double(used) / Double(limit))
+    }
+
+    var percent: Int? {
+        fraction.map { Int(($0 * 100).rounded()) }
+    }
+
+    /// Número corto para la cabecera: `816`, `24,3k` o `200k`.
+    static func short(_ tokens: Int) -> String {
+        guard tokens >= 1000 else { return "\(max(0, tokens))" }
+        let thousands = Double(tokens) / 1000
+        guard thousands < 100 else { return String(format: "%.0fk", thousands) }
+
+        let number = String(format: "%.1f", thousands)
+        let text = AppLanguage.current.isEnglish
+            ? number
+            : number.replacingOccurrences(of: ".", with: ",")
+        return text + "k"
+    }
+}
+
+enum ChatContextReader {
+    /// Tokens que ocupa el contexto: la entrada que el agente mandó al modelo
+    /// más lo que escribió. La caché leída ya era contexto y la escrita va
+    /// dentro de la entrada, así que no se cuentan aparte.
+    ///
+    /// Se cuenta desde la última compactación, que reinicia el contexto: justo
+    /// después de una, lo que queda es su resumen y se estima con sus
+    /// caracteres (unas cuatro letras por token).
+    static func usedTokens(from values: [JSONValue]) -> Int? {
+        func time(_ value: JSONValue) -> Double {
+            value["time"]?["created"]?.doubleValue ?? 0
+        }
+
+        let compaction = values
+            .filter { $0["type"]?.stringValue == "compaction" }
+            .max { time($0) < time($1) }
+        let cutoff = compaction.map(time) ?? 0
+
+        let assistant = values
+            .filter { $0["type"]?.stringValue == "assistant" }
+            .filter { time($0) >= cutoff }
+            .max { time($0) < time($1) }
+
+        if let tokens = assistant?["tokens"] {
+            let input = tokens["input"]?.intValue ?? 0
+            let cached = tokens["cache"]?["read"]?.intValue ?? 0
+            let output = tokens["output"]?.intValue ?? 0
+            let used = input + cached + output
+            if used > 0 { return used }
+        }
+
+        if let summary = compaction?["summary"]?.stringValue, !summary.isEmpty {
+            return max(1, summary.count / 4)
+        }
+
+        return nil
+    }
+}
+
 /// Convierte los mensajes proyectados por el servidor en algo que se pueda
 /// mostrar sin saber todas las variantes del esquema.
 enum ChatMessageParser {
     static func messages(from values: [JSONValue]) -> [ChatMessage] {
-        values.compactMap { message(from: $0) }
+        let parsed: [(index: Int, message: ChatMessage)] = values.enumerated().compactMap { offset, value in
+            guard let message = message(from: value) else { return nil }
+            return (offset, message)
+        }
+        return ordered(parsed)
     }
 
     static func messages(from data: Data) -> [ChatMessage] {
         guard let value = JSONValue.parse(data) else { return [] }
         return messages(from: value["data"]?.arrayValue ?? value.arrayValue ?? [])
+    }
+
+    /// El hilo siempre se lee de arriba abajo como ocurrió: primero el prompt y
+    /// después el trabajo del agente. El servidor no siempre respeta
+    /// `order=asc`, así que se ordena aquí por hora de creación y, cuando dos
+    /// mensajes comparten hora, el del usuario va antes que la respuesta.
+    private static func ordered(
+        _ parsed: [(index: Int, message: ChatMessage)]
+    ) -> [ChatMessage] {
+        guard parsed.count > 1 else { return parsed.map { $0.message } }
+
+        // Los mensajes sin hora heredan la del anterior para no romper el hilo
+        // cuando el servidor omite `time`.
+        var keys: [Date] = []
+        var last = Date(timeIntervalSince1970: 0)
+        for item in parsed {
+            let key = item.message.timestamp ?? last
+            keys.append(key)
+            last = key
+        }
+
+        let keyed = parsed.enumerated().map { position, item in
+            (
+                key: keys[position],
+                rank: rank(item.message.role),
+                position: item.index,
+                message: item.message
+            )
+        }
+
+        return keyed.sorted { lhs, rhs in
+            if lhs.key != rhs.key { return lhs.key < rhs.key }
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.position < rhs.position
+        }.map { $0.message }
+    }
+
+    /// Solo separa al usuario del agente: ante la misma hora, el prompt va
+    /// antes que la respuesta. Los demás mensajes conservan su orden.
+    private static func rank(_ role: ChatMessage.Role) -> Int {
+        switch role {
+        case .user:
+            return 0
+        case .assistant:
+            return 1
+        case .tool, .system:
+            return 2
+        }
     }
 
     static func message(from value: JSONValue) -> ChatMessage? {
@@ -109,6 +335,7 @@ enum ChatMessageParser {
         }
 
         let time = date(from: value)
+        let finished = (value["time"]?["completed"]?.doubleValue ?? 0) > 0
 
         switch type {
         case "user", "synthetic":
@@ -116,13 +343,26 @@ enum ChatMessageParser {
             return ChatMessage(id: id, role: .user, text: text, timestamp: time)
 
         case "assistant":
-            let text = assistantText(value["content"])
-            guard !text.isEmpty else { return nil }
-            return ChatMessage(id: id, role: .assistant, text: text, timestamp: time)
+            let blocks = assistantBlocks(value["content"], messageID: id, finished: finished)
+            guard !blocks.isEmpty else { return nil }
+            return ChatMessage(
+                id: id,
+                role: .assistant,
+                text: assistantText(value["content"]),
+                timestamp: time,
+                blocks: blocks,
+                isFinished: finished
+            )
 
         case "system":
             guard let text = value["text"]?.stringValue, !text.isEmpty else { return nil }
-            return ChatMessage(id: id, role: .system, text: text, timestamp: time)
+            return ChatMessage(
+                id: id,
+                role: .system,
+                text: text,
+                timestamp: time,
+                blocks: [ChatBlock(id: "\(id)-0", kind: .note, title: "system", body: text)]
+            )
 
         case "shell":
             let command = value["command"]?.stringValue ?? ""
@@ -131,17 +371,182 @@ enum ChatMessageParser {
                 ?? ""
             let text = [command, output].filter { !$0.isEmpty }.joined(separator: "\n")
             guard !text.isEmpty else { return nil }
-            return ChatMessage(id: id, role: .tool, text: text, timestamp: time)
+            return ChatMessage(
+                id: id,
+                role: .tool,
+                text: text,
+                timestamp: time,
+                blocks: [ChatBlock(id: "\(id)-0", kind: .shell, title: "shell", body: text)]
+            )
 
         case "compaction":
-            guard let summary = value["summary"]?.stringValue, !summary.isEmpty else { return nil }
-            return ChatMessage(id: id, role: .system, text: "Compactación: \(summary)", timestamp: time)
+            // La compactación se queda en el hilo también mientras resume y
+            // cuando falla: antes se descartaba si no traía ya el resumen, así
+            // que `/compact` parecía no enviarse.
+            let summary = value["summary"]?.stringValue ?? ""
+            let failure = value["error"]?["message"]?.stringValue
+            let status = value["status"]?.stringValue ?? "completed"
+
+            let state: ChatMessage.Compaction
+            let blockStatus: ChatBlock.Status
+            let text: String
+
+            switch status {
+            case "running":
+                state = .running
+                blockStatus = .running
+                text = summary.isEmpty
+                    ? "Compactando la conversación…"
+                    : "Compactación: \(summary)"
+            case "failed":
+                state = .failed(failure ?? "")
+                blockStatus = .failed(failure ?? "")
+                text = failure?.isEmpty == false
+                    ? "La compactación falló: \(failure ?? "")"
+                    : "La compactación falló"
+            default:
+                state = .completed
+                blockStatus = .done
+                text = summary.isEmpty
+                    ? "Conversación compactada"
+                    : "Compactación: \(summary)"
+            }
+
+            // El bloque lleva el resumen; en una compactación fallada o sin
+            // resumen, lleva lo que dice el mensaje, para que al desplegarlo se
+            // lea qué pasó y no un bloque vacío.
+            let body = summary.isEmpty && !state.isRunning ? text : summary
+
+            return ChatMessage(
+                id: id,
+                role: .system,
+                text: text,
+                timestamp: time,
+                blocks: [
+                    ChatBlock(
+                        id: "\(id)-0",
+                        kind: .note,
+                        title: "compaction",
+                        body: body,
+                        status: blockStatus
+                    )
+                ],
+                isFinished: !state.isRunning,
+                compaction: state
+            )
 
         default:
             // idle, agent-switched, model-switched, location-switched y demás
             // mensajes de control no aportan nada al hilo visible.
             return nil
         }
+    }
+
+    /// Parte el contenido del mensaje del agente en pasos: razonamiento,
+    /// herramientas y texto.
+    static func assistantBlocks(
+        _ content: JSONValue?,
+        messageID: String,
+        finished: Bool
+    ) -> [ChatBlock] {
+        guard let content else { return [] }
+
+        let parts: [[String: JSONValue]]
+        if let object = content.objectValue {
+            parts = [object]
+        } else if let array = content.arrayValue {
+            parts = array.compactMap { $0.objectValue }
+        } else {
+            parts = []
+        }
+
+        var blocks: [ChatBlock] = []
+
+        for (index, part) in parts.enumerated() {
+            let id = part["id"]?.stringValue ?? "\(messageID)-\(index)"
+            let text = part["text"]?.stringValue ?? ""
+
+            switch part["type"]?.stringValue ?? "" {
+            case "tool":
+                blocks.append(toolBlock(part, id: id))
+
+            case "reasoning":
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                blocks.append(ChatBlock(id: id, kind: .reasoning, title: "reasoning", body: text))
+
+            default:
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                blocks.append(ChatBlock(id: id, kind: .text, title: "text", body: text))
+            }
+        }
+
+        // Mientras el mensaje siga abierto, el último paso escrito es el que
+        // se está componiendo: es el que muestra el símbolo de carga.
+        if !finished, let last = blocks.indices.last,
+           blocks[last].kind == .text || blocks[last].kind == .reasoning {
+            blocks[last].status = .running
+        }
+
+        return blocks
+    }
+
+    private static func toolBlock(_ part: [String: JSONValue], id: String) -> ChatBlock {
+        let name = part["tool"]?.stringValue
+            ?? part["name"]?.stringValue
+            ?? "herramienta"
+        let state = part["state"]
+
+        var lines = inputLines(state?["input"]?.objectValue ?? [:])
+        if let output = outputText(state?["output"]) {
+            lines.append(output)
+        }
+
+        let status: ChatBlock.Status
+        switch state?["status"]?.stringValue ?? "" {
+        case "error", "failed":
+            status = .failed(state?["error"]?["message"]?.stringValue ?? "")
+        case "pending", "running", "started":
+            status = .running
+        default:
+            status = .done
+        }
+
+        return ChatBlock(
+            id: id,
+            kind: .tool,
+            title: name,
+            body: lines.joined(separator: "\n"),
+            status: status
+        )
+    }
+
+    /// Lo que la herramienta recibió, en una línea: el comando o la ruta.
+    private static func inputLines(_ input: [String: JSONValue]) -> [String] {
+        let preferred = [
+            "command", "filePath", "path", "pattern", "query", "url", "description", "prompt"
+        ]
+
+        for key in preferred {
+            if let value = input[key]?.stringValue, !value.isEmpty {
+                return [key == "command" ? "$ \(value)" : "\(key): \(value)"]
+            }
+        }
+
+        for key in input.keys.sorted() {
+            if let value = input[key]?.stringValue, !value.isEmpty {
+                return ["\(key): \(value)"]
+            }
+        }
+
+        return []
+    }
+
+    private static func outputText(_ value: JSONValue?) -> String? {
+        guard let value else { return nil }
+        if let text = value.stringValue, !text.isEmpty { return text }
+        if let text = value["content"]?.stringValue, !text.isEmpty { return text }
+        if let text = value["text"]?.stringValue, !text.isEmpty { return text }
+        return nil
     }
 
     static func assistantText(_ content: JSONValue?) -> String {
@@ -171,7 +576,9 @@ enum ChatMessageParser {
             return text.isEmpty ? "" : "Razonamiento: \(text)"
 
         case "tool":
-            let name = part["name"]?.stringValue ?? "herramienta"
+            let name = part["tool"]?.stringValue
+                ?? part["name"]?.stringValue
+                ?? "herramienta"
             let state = part["state"]
 
             if state?["status"]?.stringValue == "error" {

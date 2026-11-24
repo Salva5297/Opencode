@@ -239,6 +239,18 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
+    /// Cambia el título de una sesión en el servidor. Los servidores que no
+    /// conocen la ruta responden 404/405: la pestaña conserva igualmente el
+    /// nombre que eligió el usuario.
+    func renameSession(id: String, title: String) async throws {
+        let path = "/api/session/\(escaped(id))"
+        let data = try JSONValue.data(from: ["title": title])
+        guard let request = makeRequest("PATCH", path: path, body: data) else {
+            throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
+        }
+        _ = try await send(request)
+    }
+
     func messages(sessionID: String) async throws -> [JSONValue] {
         let path = "/api/session/\(escaped(sessionID))/message"
         let query = [
@@ -351,11 +363,20 @@ struct OpenCodeClient {
     /// aparece en `/api/command`: tiene su propio endpoint.
     func compactSession(sessionID: String) async throws {
         let path = "/api/session/\(escaped(sessionID))/compact"
-        let data = try JSONValue.data(from: ["steer": true])
+        let data = try JSONValue.data(from: Self.compactPayload())
         guard let request = makeRequest("POST", path: path, body: data) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
         }
         _ = try await send(request)
+    }
+
+    /// Cuerpo de `POST /api/session/{id}/compact`. El esquema solo admite `id`
+    /// y `delivery` (`additionalProperties: false`): con un `steer` booleano,
+    /// que era lo que mandaba la app, el servidor respondía 400 y `/compact` no
+    /// llegaba nunca. `steer` resume antes del siguiente paso del agente, que es
+    /// lo que se espera al pedirlo a mano.
+    static func compactPayload() -> [String: Any] {
+        ["delivery": "steer"]
     }
 
     /// Ejecuta un comando de barra del servidor. `text` es la línea completa

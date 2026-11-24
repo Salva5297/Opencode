@@ -90,6 +90,29 @@ final class TabTests: XCTestCase {
         XCTAssertEqual(decoded.id, item.id)
         XCTAssertEqual(decoded.tab, item.tab)
         XCTAssertEqual(decoded.titleOverride, "Login")
+        XCTAssertNil(decoded.customTitle)
+    }
+
+    func testTabItemKeepsTheUsersOwnTitle() throws {
+        let item = TabItem(
+            tab: .chat(sessionID: "ses_1"),
+            titleOverride: "Login",
+            customTitle: "Mi login"
+        )
+        let decoded = try JSONDecoder().decode(TabItem.self, from: JSONEncoder().encode(item))
+
+        XCTAssertEqual(decoded.customTitle, "Mi login")
+        XCTAssertEqual(decoded.titleOverride, "Login")
+    }
+
+    func testTabItemDecodesWorkspaceWithoutCustomTitle() throws {
+        let json = """
+        {"id":"\(UUID().uuidString)","tab":{"kind":"chat","sessionID":"ses_1"},"titleOverride":"Login"}
+        """
+        let item = try JSONDecoder().decode(TabItem.self, from: Data(json.utf8))
+
+        XCTAssertNil(item.customTitle)
+        XCTAssertEqual(item.titleOverride, "Login")
     }
 }
 

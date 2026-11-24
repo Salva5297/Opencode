@@ -262,6 +262,19 @@ final class OpenCodeClientTests: XCTestCase {
         XCTAssertNil(values["location[directory]"])
     }
 
+    func testCompactPayloadOnlyCarriesDelivery() throws {
+        // El endpoint solo admite `id` y `delivery`: con un `steer` booleano
+        // respondía 400 y `/compact` no llegaba al servidor.
+        let payload = OpenCodeClient.compactPayload()
+        XCTAssertEqual(Set(payload.keys), ["delivery"])
+        XCTAssertEqual(payload["delivery"] as? String, "steer")
+
+        let data = try JSONValue.data(from: payload)
+        let json = try XCTUnwrap(JSONValue.parse(data))
+        XCTAssertEqual(json["delivery"]?.stringValue, "steer")
+        XCTAssertNil(json["steer"])
+    }
+
     func testErrorMessages() {
         XCTAssertTrue(
             OpenCodeClientError.http(401, "").localizedDescription.contains("contraseña")

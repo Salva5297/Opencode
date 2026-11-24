@@ -35,6 +35,10 @@ private struct TabItemView: View {
     let isActive: Bool
     let compact: Bool
 
+    /// Nombre en edición mientras el diálogo de renombrar está abierto.
+    @State private var draftTitle = ""
+    @State private var isRenaming = false
+
     var body: some View {
         HStack(spacing: 6) {
             OCStatusDot(color: model.indicator(for: item).color, size: 4)
@@ -85,6 +89,15 @@ private struct TabItemView: View {
             model.selectTab(item.id)
         }
         .contextMenu {
+            Button {
+                draftTitle = model.title(for: item)
+                isRenaming = true
+            } label: {
+                Label("Renombrar…", systemImage: "pencil")
+            }
+
+            Divider()
+
             Button("Cerrar") { model.closeTab(item.id) }
             if case .terminal = item.tab {
                 Button("Cerrar y terminar", role: .destructive) {
@@ -99,6 +112,18 @@ private struct TabItemView: View {
                 Button("Abrir al lado") { model.setSplit(item.id) }
                 Button("Abrir abajo") { model.setBottom(item.id) }
             }
+        }
+        .alert("Renombrar pestaña", isPresented: $isRenaming) {
+            TextField("Nombre", text: $draftTitle)
+
+            Button("Guardar") {
+                model.renameTab(item.id, to: draftTitle)
+                Haptics.tap()
+            }
+
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("El nombre vacío devuelve el título que da el servidor. En un chat se cambia también en el servidor.")
         }
     }
 }
