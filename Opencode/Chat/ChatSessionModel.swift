@@ -47,6 +47,10 @@ final class ChatSessionModel: ObservableObject {
     private var activityState = AgentActivity()
     private var partsState: [LivePart] = []
     private var flushTask: Task<Void, Never>?
+    /// A reading from the server is already in flight. The poll, the end of the
+    /// turn, the reconnection and the pull-to-refresh may find each other, and
+    /// two readings at once left the thread jumping back and forth.
+    private var isRefreshing = false
 
     var onTitleChange: ((String) -> Void)?
 
@@ -100,17 +104,32 @@ final class ChatSessionModel: ObservableObject {
     }
 
     func refresh(client: OpenCodeClient) async {
+        guard !isRefreshing else { return }
+
+        isRefreshing = true
+        defer { isRefreshing = false }
+
         do {
             let values = try await client.messages(sessionID: sessionID)
-            messages = ChatMessageParser.messages(from: values)
-            contextUsed = ChatContextReader.usedTokens(from: values)
-            loaded = true
-            lastError = nil
+            let parsed = ChatMessageParser.messages(from: values)
+
+            // Publishing an unchanged value invalidates the whole thread anyway,
+            // and the thread is read again every 1.5 s while the turn runs: a
+            // long conversation was rebuilt on every reading.
+            if parsed != messages { messages = parsed }
+
+            let used = ChatContextReader.usedTokens(from: values)
+            if used != contextUsed { contextUsed = used }
+
+            if !loaded { loaded = true }
+            if lastError != nil { lastError = nil }
+
             settleCompaction()
             reconcileLive()
             reconcileStatus()
         } catch {
-            lastError = error.localizedDescription
+            let message = error.localizedDescription
+            if message != lastError { lastError = message }
         }
     }
 
@@ -146,13 +165,17 @@ final class ChatSessionModel: ObservableObject {
 
     func refreshInfo(client: OpenCodeClient) async {
         guard let info = try? await client.session(id: sessionID) else { return }
-        if let value = info.title, !value.isEmpty {
+
+        // The title is announced only when it really changed: it is written in
+        // the tab, and writing it again on every reading (every 1.5 s while the
+        // turn runs) redrew the tab strip and the whole window.
+        if let value = info.title, !value.isEmpty, value != title {
             title = value
             onTitleChange?(value)
         }
 
-        agentID = info.selection.agent
-        model = info.selection.model
+        if agentID != info.selection.agent { agentID = info.selection.agent }
+        if model != info.selection.model { model = info.selection.model }
     }
 
     func load(client: OpenCodeClient) async {
@@ -276,8 +299,11 @@ final class ChatSessionModel: ObservableObject {
         guard let values = try? await client.pendingPermissions(sessionID: sessionID) else {
             return
         }
-        permissions = values
-        if !values.isEmpty {
+
+        // The same list is not published again: with the poll every 1.5 s the
+        // chat was invalidated for nothing.
+        if values != permissions { permissions = values }
+        if !values.isEmpty, status != .awaitingPermission {
             status = .awaitingPermission
         }
     }

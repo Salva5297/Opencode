@@ -109,6 +109,7 @@ final class AppModel: ObservableObject {
     private var refreshTasks: [String: Task<Void, Never>] = [:]
     private var hasLoadedWorkspace = false
     private var pendingReconnect = false
+    private var isConnecting = false
     private var serverDirectoryCache: String?
     private var knownDirectories: [String: Bool] = [:]
 
@@ -285,6 +286,12 @@ final class AppModel: ObservableObject {
                 pendingReconnect = false
                 Task { await connect() }
             }
+            // The poll of the thread is a task that can be suspended with the
+            // app: it is started again for the chats that are still running,
+            // so a turn does not stay frozen until the next event.
+            for (sessionID, chat) in chats where chat.status.isRunning {
+                scheduleRefresh(sessionID: sessionID)
+            }
         case .background, .inactive:
             // On the way out, one last look before iOS suspends the app, and
             // the background refresh is queued so Permissions are not missed.
@@ -297,12 +304,20 @@ final class AppModel: ObservableObject {
     }
 
     func connect() async {
+        // Connecting twice at once (the start, a return to the foreground and
+        // the reconnect button) opened two event streams and two polls for the
+        // same server, and the app was reading everything twice.
+        guard !isConnecting else { return }
+
         guard activeServerID != nil, let client else {
             connection = activeServerID == nil
                 ? .unknown
                 : .failed("La dirección del servidor no es válida. Revísala en Ajustes.")
             return
         }
+
+        isConnecting = true
+        defer { isConnecting = false }
 
         connection = .connecting
 
@@ -435,6 +450,7 @@ final class AppModel: ObservableObject {
 
         eventStream?.stop()
         eventsConnected = false
+        stopRefreshes()
 
         for chat in chats.values {
             chat.loaded = false
@@ -740,6 +756,9 @@ final class AppModel: ObservableObject {
         for item in tabs {
             switch item.tab {
             case .chat(let sessionID):
+                // A tab opened while the server was unreachable has no model
+                // yet: it is built here, now that the connection is back.
+                ensureReady(item)
                 guard let chat = chats[sessionID] else { continue }
                 await chat.refreshInfo(client: client)
                 if isActiveChat(sessionID) {
@@ -1040,8 +1059,6 @@ final class AppModel: ObservableObject {
     func ensureReady(_ item: TabItem) {
         switch item.tab {
         case .chat(let sessionID):
-            guard let client else { return }
-
             let chat: ChatSessionModel
             if let existing = chats[sessionID] {
                 chat = existing
@@ -1053,13 +1070,15 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            if !chat.loaded {
-                Task { await chat.load(client: client) }
-            }
+            // The tab is kept even with no connection: otherwise it stayed on
+            // "Preparando pestaña" forever when it was opened while the server
+            // was unreachable, and coming back never loaded it.
+            guard let client, !chat.loaded else { return }
+            Task { await chat.load(client: client) }
 
         case .terminal(let ptyID, let cwd):
-            guard let client else { return }
-
+            // The same with a terminal: it is created with no client so the tab
+            // has its view, and it connects when there is a server.
             if terminals[ptyID] == nil {
                 terminals[ptyID] = TerminalSession(
                     ptyID: ptyID,
@@ -1069,6 +1088,7 @@ final class AppModel: ObservableObject {
                 )
             }
 
+            guard let client else { return }
             terminals[ptyID]?.connect(client: client)
 
         case .browser:
@@ -1714,16 +1734,23 @@ final class AppModel: ObservableObject {
         ServerBookmarksStorage.save(servers)
     }
 
+    /// Stops the thread polling of every chat. Switching server or changing its
+    /// address leaves nothing to poll: the tasks used to stay alive against the
+    /// previous server.
+    private func stopRefreshes() {
+        for task in refreshTasks.values {
+            task.cancel()
+        }
+        refreshTasks = [:]
+    }
+
     /// Closes everything that depends on the previous server before switching.
     private func tearDownRuntime() {
         eventStream?.stop()
         eventStream = nil
         eventsConnected = false
 
-        for task in refreshTasks.values {
-            task.cancel()
-        }
-        refreshTasks = [:]
+        stopRefreshes()
 
         for session in terminals.values {
             session.disconnect()

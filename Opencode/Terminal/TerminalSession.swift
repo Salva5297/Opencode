@@ -62,6 +62,12 @@ final class TerminalSession: ObservableObject {
     private var client: OpenCodeClient?
     private var pendingData = Data()
     private var carriedBytes = Data()
+    /// What arrived and waits for the next flush into SwiftTerm, and the flush
+    /// already scheduled. A command like `yes` sends thousands of frames per
+    /// second: they are gathered so the main thread is not kept inside the
+    /// terminal, which left the whole app without answering.
+    private var feedBuffer = Data()
+    private var feedTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempt = 0
     private var isClosed = false
@@ -283,15 +289,41 @@ final class TerminalSession: ObservableObject {
     }
 
     private func receive(_ data: Data) {
-        if let terminalView {
-            feed(data, into: terminalView)
-        } else {
+        guard terminalView != nil else {
             pendingData.append(data)
             let limit = 400 * 1024
             if pendingData.count > limit {
                 pendingData.removeFirst(pendingData.count - limit)
             }
+            return
         }
+
+        feedBuffer.append(data)
+        let limit = 512 * 1024
+        if feedBuffer.count > limit {
+            feedBuffer.removeFirst(feedBuffer.count - limit)
+        }
+        scheduleFeed()
+    }
+
+    /// Feeds what has arrived on the next frame, not on every frame.
+    private func scheduleFeed() {
+        guard feedTask == nil else { return }
+
+        feedTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.feedTask = nil
+            self.flushFeed()
+        }
+    }
+
+    private func flushFeed() {
+        guard !feedBuffer.isEmpty, let view = terminalView else { return }
+
+        let data = feedBuffer
+        feedBuffer = Data()
+        feed(data, into: view)
     }
 
     /// Feeds SwiftTerm with valid text and keeps the incomplete end of a UTF-8
@@ -302,29 +334,47 @@ final class TerminalSession: ObservableObject {
     }
 
     private func drainIntoView() {
-        guard let view = terminalView, !carriedBytes.isEmpty else { return }
-
-        if let text = String(data: carriedBytes, encoding: .utf8) {
-            carriedBytes.removeAll(keepingCapacity: true)
-            view.feed(text: text)
+        guard let view = terminalView else {
+            carriedBytes.removeAll(keepingCapacity: false)
             return
         }
 
-        // Drops up to 3 trailing bytes that form an incomplete character.
-        var cut = min(3, carriedBytes.count)
-        while cut > 0 {
-            let head = carriedBytes.prefix(carriedBytes.count - cut)
-            if !head.isEmpty, let text = String(data: head, encoding: .utf8) {
-                carriedBytes = Data(carriedBytes.suffix(cut))
+        // A chunk that is not UTF-8 used to drop one byte and call this method
+        // again: with a few kilobytes of binary output the tab ended in a stack
+        // overflow. It is a loop now, and a chunk that is pure noise is let go
+        // instead of being walked byte by byte.
+        var dropped = 0
+
+        while !carriedBytes.isEmpty {
+            if let text = String(data: carriedBytes, encoding: .utf8) {
+                carriedBytes.removeAll(keepingCapacity: true)
                 view.feed(text: text)
                 return
             }
-            cut -= 1
-        }
 
-        // Invalid sequence: one byte is dropped and it is tried again.
-        carriedBytes = Data(carriedBytes.dropFirst())
-        drainIntoView()
+            // Drops up to 3 trailing bytes that form an incomplete character.
+            var cut = min(3, carriedBytes.count)
+            var fed = false
+            while cut > 0 {
+                let head = carriedBytes.prefix(carriedBytes.count - cut)
+                if !head.isEmpty, let text = String(data: head, encoding: .utf8) {
+                    carriedBytes = Data(carriedBytes.suffix(cut))
+                    view.feed(text: text)
+                    fed = true
+                    break
+                }
+                cut -= 1
+            }
+            if fed { return }
+
+            // Invalid sequence: one byte is dropped and it is tried again.
+            dropped += 1
+            if dropped > 4_096 || carriedBytes.count <= 1 {
+                carriedBytes.removeAll(keepingCapacity: false)
+                return
+            }
+            carriedBytes = Data(carriedBytes.dropFirst())
+        }
     }
 
     private func handleClosed(_ message: String?) {
@@ -468,6 +518,9 @@ final class TerminalSession: ObservableObject {
     func disconnect() {
         reconnectTask?.cancel()
         reconnectTask = nil
+        feedTask?.cancel()
+        feedTask = nil
+        feedBuffer.removeAll(keepingCapacity: false)
         socket?.disconnect(report: false)
         socket = nil
     }

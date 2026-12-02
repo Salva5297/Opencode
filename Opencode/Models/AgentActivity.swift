@@ -401,9 +401,25 @@ enum ToolPresentation {
     /// The last lines of the output: what is seen while the command runs.
     static func tail(_ text: String, lines: Int = 12) -> String {
         guard lines > 0 else { return "" }
-        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard all.count > lines else { return text }
+        // Only the end is shown: a log of thousands of lines was split whole
+        // on every frame just to keep the last dozen.
+        let window = text.count > 20_000 ? String(text.suffix(20_000)) : text
+        let all = window.split(separator: "\n", omittingEmptySubsequences: false)
+        guard all.count > lines else { return window }
         return all.suffix(lines).joined(separator: "\n")
+    }
+
+    /// The beginning of a half-written input, for the bar. Only its first
+    /// characters are taken: the input grows with every chunk and it used to be
+    /// split whole on each one. A line break becomes ` · ` (4 bytes), so the
+    /// result never goes past `limit` bytes.
+    static func collapsedHead(_ text: String, limit: Int = 600) -> String {
+        // `utf8.count` is free where counting characters is not: a tool's
+        // input can reach hundreds of kilobytes.
+        guard text.utf8.count > limit else { return collapsed(text) }
+
+        let head = text.prefix(max(1, limit / 4))
+        return collapsed(String(head))
     }
 }
 
@@ -757,9 +773,11 @@ enum AgentActivityReducer {
         let chunk = rawString(sources, ["text", "delta", "value"]) ?? ""
 
         if let index = parts.firstIndex(where: { $0.id == id }) {
-            parts[index].text = ended && !chunk.isEmpty
-                ? chunk
-                : merge(parts[index].text, chunk)
+            if ended && !chunk.isEmpty {
+                parts[index].text = chunk
+            } else {
+                append(chunk, to: &parts[index].text)
+            }
             parts[index].status = ended ? .done : .running
             parts[index].isFinal = ended
             parts[index].updatedAt = now
@@ -835,7 +853,7 @@ enum AgentActivityReducer {
         // With no open step, the name and the input will arrive with `.called`.
         guard let index = openTool(parts, id: id.isEmpty ? nil : id) else { return }
 
-        parts[index].text = merge(parts[index].text, chunk)
+        append(chunk, to: &parts[index].text)
         parts[index].status = .running
         parts[index].updatedAt = now
         if type.hasSuffix(".ended") {
@@ -843,7 +861,7 @@ enum AgentActivityReducer {
         }
 
         activity.signals.preparingTool = parts[index].title
-        activity.detail = ToolPresentation.collapsed(parts[index].text)
+        activity.detail = ToolPresentation.collapsedHead(parts[index].text)
     }
 
     private static func callTool(
@@ -1053,5 +1071,22 @@ enum AgentActivityReducer {
         if chunk.hasPrefix(existing) { return chunk }
         if existing.hasSuffix(chunk) { return existing }
         return existing + chunk
+    }
+
+    /// The same rule as `merge`, adding the chunk in place. An answer arrives
+    /// in thousands of deltas and `existing + chunk` copied the whole text on
+    /// every one of them, which grew quadratically with its length.
+    static func append(_ chunk: String, to text: inout String) {
+        guard !chunk.isEmpty else { return }
+        guard !text.isEmpty else {
+            text = chunk
+            return
+        }
+        if chunk.hasPrefix(text) {
+            text = chunk
+            return
+        }
+        if text.hasSuffix(chunk) { return }
+        text.append(contentsOf: chunk)
     }
 }
