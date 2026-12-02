@@ -35,6 +35,10 @@ OpenCode's official avatar.
 > The files, viewer, settings and tests screens are representations of the
 > design. The `swift test` output is the repository's own suite.
 
+Every screen also has its **closed** (outer) and **open** (inner) snapshot on
+the iPhone Duo, with the microphone among them:
+[Snapshots of the iPhone Duo](Docs/snapshots/README.md).
+
 While the agent works, the **turn bar** stays fixed between the header and the
 conversation: it says the phase, the action of the moment, how long it has been
 running and lets you stop. These are its states:
@@ -299,6 +303,27 @@ Each chat tab is an OpenCode session.
 - If the event stream drops, the app retries with growing backoff and, on
   reconnecting, resynchronises **every** open chat tab.
 
+### Voice
+
+The prompt can be asked out loud instead of typed: the composer's microphone
+dictates it, and what is heard is written in the field, so it can be read and
+changed before it is sent.
+
+- **mic** starts dictating and **done** (or the mic again) ends it. What was
+  already written stays: the transcript is added to it, with one space between
+  the words, and never in place of it.
+- While it listens, the notice above the field carries the level and the
+  transcript as it arrives, so a silent room is not taken for a closed
+  microphone.
+- The audio stays on the iPhone when the recognizer can work on the device
+  (`supportsOnDeviceRecognition`), which is asked for first; what is said is
+  transcribed in the app's language.
+- A prompt that is not sent is not left listening: it stops on its own after a
+  minute. The first time iOS asks for the microphone and for speech
+  recognition, and if they are denied the notice says where to allow them.
+- What is said is text: the app still sends it to the server as a message, so
+  the agent is asked the same way as with the keyboard.
+
 ### Permission notifications
 
 When the agent asks for permission, a notification with **Once**, **Always** and
@@ -448,12 +473,13 @@ Opencode/
   Models/       Tab, settings, servers, messages and turn activity
   Networking/   HTTP/SSE client, PTY WebSocket and Keychain
   Store/        AppModel (servers, tabs, events) and workspaces
-  Chat/         Model, activity bar and chat tab view
+  Chat/         Model, activity bar, chat tab view and dictation
   Terminal/     Key table, own keyboard, PTY session and SwiftTerm view
   Browser/      WKWebView, address bar and URL validation
   Files/        Server tree, Markdown in blocks and highlighted viewer
   Views/        Adaptive root, tabs, settings, QR pairing and sessions
-  Support/      Generic JSON, theme, haptics, keyboard, addresses and self-checks
+  Support/      Generic JSON, theme, haptics, keyboard, addresses, the
+                dictation's text and self-checks
 Docs/
   screenshots/  Interface views used in this README
   scripts/      pair-qr.sh: pairing QR in the computer's terminal
@@ -576,8 +602,9 @@ cover tabs and workspace, connect links and QR, saved servers, message parser,
 the turn activity (from the event to the phase, with duplicates and out-of-order
 events), the mixing of the thread and the stream, Markdown in blocks, models,
 agents and slash commands, the key table and the PTY frames, file chunking,
-browser URLs, Tailscale detection, the permissions kept for their notifications
-and the app's internal self-checks.
+browser URLs, Tailscale detection, the permissions kept for their notifications,
+the dictation's text (what is heard is cleaned and joined to the draft, never in
+place of it) and the app's internal self-checks.
 
 The app is built with Xcode (the **Opencode** scheme). The tests do not replace
 checking the interface: the foldable, the Mac keyboard and the screens are only

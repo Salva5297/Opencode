@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844" font-family="SFMono-Regular, SF Mono, Menlo, monospace">
+  <rect width="390" height="844" fill="#0A0A0A"/>
+
+  <!-- outer screen: status bar -->
+  <text x="24" y="30" font-size="13" font-weight="600" fill="#FAFAFA">9:41</text>
+  <g fill="#FAFAFA">
+    <rect x="300" y="22" width="3" height="7" rx="1"/>
+    <rect x="306" y="19" width="3" height="10" rx="1"/>
+    <rect x="312" y="16" width="3" height="13" rx="1"/>
+    <rect x="333" y="20" width="18" height="9" rx="2" fill="none" stroke="#FAFAFA" stroke-width="1"/>
+    <rect x="335" y="22" width="12" height="5" rx="1"/>
+  </g>
+
+  <!-- navigation bar -->
+  <text x="195" y="84" font-size="15" font-weight="600" fill="#FAFAFA" text-anchor="middle">Add server</text>
+  <rect x="300" y="62" width="74" height="26" rx="4" fill="none" stroke="#262626" stroke-width="1"/>
+  <text x="337" y="79" font-size="11" font-weight="600" fill="#A3A3A3" text-anchor="middle" letter-spacing="0.8">CLOSE</text>
+  <rect x="0" y="104" width="390" height="1" fill="#1F1F1F"/>
+
+  <!-- header -->
+  <text x="16" y="136" font-size="22" font-weight="500" fill="#FAFAFA">Connect your OpenCode</text>
+  <text x="16" y="160" font-size="12" fill="#A3A3A3">Scan your computer's QR code,</text>
+  <text x="16" y="178" font-size="12" fill="#A3A3A3">paste its link or type the details.</text>
+
+  <!-- segmented control -->
+  <rect x="16" y="198" width="358" height="32" rx="4" fill="#171717" stroke="#262626" stroke-width="1"/>
+  <rect x="18" y="200" width="177" height="28" rx="3" fill="#262626"/>
+  <text x="106" y="219" font-size="12" font-weight="500" fill="#FAFAFA" text-anchor="middle">Scan</text>
+  <text x="283" y="219" font-size="12" fill="#737373" text-anchor="middle">Manual</text>
+
+  <!-- camera viewfinder -->
+  <rect x="16" y="244" width="358" height="330" rx="6" fill="#121212" stroke="#262626" stroke-width="1"/>
+  <rect x="85" y="299" width="220" height="220" rx="6" fill="none" stroke="#FAFAFA" stroke-opacity="0.7" stroke-width="1.5"/>
+  <text x="195" y="416" font-size="12" fill="#525252" text-anchor="middle">camera active</text>
+  <text x="195" y="434" font-size="11" fill="#737373" text-anchor="middle">opencode://pair?url=http…</text>
+
+  <!-- secondary actions -->
+  <rect x="16" y="592" width="120" height="34" rx="4" fill="#1F1F1F"/>
+  <text x="76" y="614" font-size="12" font-weight="500" fill="#EDEDED" text-anchor="middle">From photo</text>
+  <rect x="144" y="592" width="120" height="34" rx="4" fill="none" stroke="#262626" stroke-width="1"/>
+  <text x="204" y="614" font-size="12" font-weight="500" fill="#EDEDED" text-anchor="middle">Paste link</text>
+  <rect x="272" y="592" width="44" height="34" rx="4" fill="none" stroke="#262626" stroke-width="1"/>
+  <path d="M285 602h18l-9 12z" fill="#A3A3A3"/>
+
+  <text x="16" y="654" font-size="11" fill="#737373">You can copy the opencode://pair… link from the</text>
+  <text x="16" y="672" font-size="11" fill="#737373">computer or read the QR from a screenshot.</text>
+
+  <!-- footer -->
+  <rect x="16" y="700" width="70" height="34" rx="4" fill="none" stroke="#262626" stroke-width="1"/>
+  <text x="51" y="722" font-size="11" font-weight="600" fill="#A3A3A3" text-anchor="middle" letter-spacing="0.8">CLOSE</text>
+  <rect x="262" y="700" width="112" height="34" rx="4" fill="#FAFAFA"/>
+  <text x="318" y="722" font-size="12" font-weight="500" fill="#0A0A0A" text-anchor="middle">Add server</text>
+
+  <!-- system tab bar -->
+  <rect x="0" y="780" width="390" height="1" fill="#1F1F1F"/>
+  <g fill="none" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#3B82F6">
+      <rect x="42" y="791" width="14" height="11" rx="3"/>
+      <path d="M46 803l-3 3v-4"/>
+    </g>
+    <g stroke="#737373">
+      <path d="M140 790h16l-2 12h-12z"/>
+      <path d="M144 790v-3h8v3"/>
+      <rect x="238" y="790" width="16" height="12" rx="2"/>
+      <path d="M238 795h16M243 787v3M249 787v3"/>
+      <path d="M336 789h14M336 796h14M336 803h14"/>
+    </g>
+  </g>
+  <g font-size="9">
+    <text x="49" y="820" fill="#3B82F6" text-anchor="middle">Session</text>
+    <text x="148" y="820" fill="#737373" text-anchor="middle">Files</text>
+    <text x="246" y="820" fill="#737373" text-anchor="middle">Server</text>
+    <text x="343" y="820" fill="#737373" text-anchor="middle">Settings</text>
+  </g>
+  <rect x="128" y="833" width="134" height="5" rx="2.5" fill="#EDEDED"/>
+</svg>

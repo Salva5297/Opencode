@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="700" viewBox="0 0 860 700" font-family="SFMono-Regular, SF Mono, Menlo, monospace">
+  <rect width="860" height="700" fill="#0A0A0A"/>
+  <rect x="776" y="0" width="1" height="700" fill="#1F1F1F"/>
+  <rect x="800" y="10" width="36" height="12" rx="6" fill="#000000" stroke="#262626" stroke-width="1"/>
+  <text x="818" y="46" font-size="12" font-weight="600" fill="#FAFAFA" text-anchor="middle">9:41</text>
+  <g fill="none" stroke="#FAFAFA" stroke-width="1.2" stroke-linecap="round">
+    <path d="M812 62a8 8 0 0 1 12 0"/>
+    <path d="M814 66a5 5 0 0 1 8 0"/>
+    <circle cx="818" cy="70" r="1.1" fill="#FAFAFA"/>
+  </g>
+  <g fill="#FAFAFA">
+    <rect x="810" y="82" width="2" height="4" rx="1"/>
+    <rect x="814" y="80" width="2" height="6" rx="1"/>
+    <rect x="818" y="78" width="2" height="8" rx="1"/>
+    <rect x="822" y="76" width="2" height="10" rx="1"/>
+  </g>
+  <rect x="809" y="94" width="18" height="9" rx="2" fill="none" stroke="#FAFAFA" stroke-width="1"/>
+  <rect x="811" y="96" width="12" height="5" rx="1" fill="#FAFAFA"/>
+  <g fill="none" stroke="#A3A3A3" stroke-width="1.3" stroke-linecap="round">
+    <rect x="810" y="140" width="13" height="14" rx="1.5"/>
+    <path d="M810 145h13M810 150h13"/>
+    <path d="M808 184h14M808 189h14M808 194h14"/>
+    <path d="M825 228a6 6 0 1 1-1.5 6"/>
+    <path d="M825 223v5h5"/>
+    <rect x="806" y="264" width="20" height="14" rx="2"/>
+    <path d="M816 264v14"/>
+  </g>
+  <g fill="none" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#3B82F6">
+      <rect x="811" y="449" width="14" height="11" rx="3"/>
+      <path d="M815 461l-3 3v-4"/>
+    </g>
+    <g stroke="#737373">
+      <path d="M809 495h16l-2 12h-12z"/>
+      <path d="M813 495v-3h8v3"/>
+      <rect x="807" y="539" width="16" height="12" rx="2"/>
+      <path d="M807 544h16M812 536v3M818 536v3"/>
+      <path d="M805 587h14M805 594h14M805 601h14"/>
+    </g>
+  </g>
+  <g font-size="8" text-anchor="middle">
+    <text x="818" y="474" fill="#3B82F6">Session</text>
+    <text x="818" y="520" fill="#737373">Files</text>
+    <text x="818" y="564" fill="#737373">Server</text>
+    <text x="818" y="610" fill="#737373">Settings</text>
+  </g>
+
+  <rect x="0" y="0" width="118" height="44" fill="#171717"/>
+  <rect x="0" y="0" width="118" height="1" fill="#FAFAFA"/>
+  <circle cx="13" cy="22" r="3" fill="#22C55E"/>
+  <text x="21" y="27" font-size="12" font-weight="500" fill="#EDEDED">terminal</text>
+  <rect x="118" y="0" width="1" height="44" fill="#1F1F1F"/>
+  <circle cx="131" cy="22" r="3" fill="#C9A227"/>
+  <text x="139" y="27" font-size="12" fill="#737373">login</text>
+  <rect x="338" y="7" width="30" height="30" rx="4" fill="none" stroke="#262626" stroke-width="1"/>
+  <g stroke="#A3A3A3" stroke-width="1.3" stroke-linecap="round">
+    <path d="M353 14v16M345 22h16"/>
+  </g>
+  <rect x="0" y="44" width="776" height="1" fill="#1F1F1F"/>
+  <rect x="387" y="45" width="1" height="655" fill="#1F1F1F"/>
+
+  <!-- left pane: the terminal in the project's folder -->
+  <text x="14" y="68" font-size="12" font-weight="500" fill="#EDEDED">~/project</text>
+  <circle cx="352" cy="64" r="2.5" fill="#22C55E"/>
+  <text x="359" y="68" font-size="10" fill="#A3A3A3">running</text>
+  <rect x="0" y="76" width="387" height="1" fill="#1F1F1F"/>
+  <g font-size="12">
+    <text x="16" y="102" fill="#EDEDED">$ cd ~/project</text>
+    <text x="16" y="128" fill="#EDEDED">$ git status</text>
+    <text x="16" y="150" fill="#737373">On branch main</text>
+    <text x="16" y="172" fill="#737373">nothing to commit, working tree clean</text>
+    <text x="16" y="204" fill="#EDEDED">$ bun test</text>
+    <text x="16" y="226" fill="#22C55E">✓ auth.test.ts (12)</text>
+    <text x="16" y="248" fill="#22C55E">✓ session.test.ts (8)</text>
+    <text x="16" y="270" fill="#A3A3A3">Tests 20 passed</text>
+    <text x="16" y="308" fill="#EDEDED">$</text>
+  </g>
+  <rect x="28" y="296" width="7" height="14" fill="#3B82F6"/>
+  <rect x="0" y="638" width="387" height="1" fill="#1F1F1F"/>
+  <g font-size="11" fill="#A3A3A3">
+    <rect x="10" y="650" width="38" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="19" y="669">Esc</text>
+    <rect x="54" y="650" width="40" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="63" y="669">Tab</text>
+    <rect x="100" y="650" width="56" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="109" y="669">Ctrl+C</text>
+    <rect x="162" y="650" width="56" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="171" y="669">Ctrl+L</text>
+    <rect x="224" y="650" width="58" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="233" y="669">paste</text>
+    <rect x="288" y="650" width="30" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="300" y="669">⌨</text>
+  </g>
+
+  <!-- right pane: a second terminal, in another folder -->
+  <text x="402" y="68" font-size="12" font-weight="500" fill="#EDEDED">~/api</text>
+  <circle cx="742" cy="64" r="2.5" fill="#22C55E"/>
+  <text x="749" y="68" font-size="10" fill="#A3A3A3">running</text>
+  <rect x="388" y="76" width="388" height="1" fill="#1F1F1F"/>
+  <g font-size="12">
+    <text x="402" y="102" fill="#EDEDED">$ opencode serve --port 4096</text>
+    <text x="402" y="124" fill="#737373">server listening on 0.0.0.0:4096</text>
+    <text x="402" y="156" fill="#EDEDED">$ psql -c 'select 1'</text>
+    <text x="402" y="178" fill="#A3A3A3"> ?column?</text>
+    <text x="402" y="196" fill="#A3A3A3">----------</text>
+    <text x="402" y="214" fill="#A3A3A3">        1</text>
+    <text x="402" y="252" fill="#EDEDED">$</text>
+  </g>
+  <rect x="414" y="240" width="7" height="14" fill="#3B82F6"/>
+  <rect x="388" y="638" width="388" height="1" fill="#1F1F1F"/>
+  <g font-size="11" fill="#A3A3A3">
+    <rect x="398" y="650" width="38" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="407" y="669">Esc</text>
+    <rect x="442" y="650" width="56" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="451" y="669">Ctrl+C</text>
+    <rect x="504" y="650" width="58" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="513" y="669">paste</text>
+    <rect x="568" y="650" width="30" height="30" rx="3" fill="#1F1F1F" stroke="#262626" stroke-width="1"/>
+    <text x="580" y="669">⌨</text>
+  </g>
+</svg>
