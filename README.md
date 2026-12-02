@@ -298,6 +298,27 @@ Each chat tab is an OpenCode session.
 - If the event stream drops, the app retries with growing backoff and, on
   reconnecting, resynchronises **every** open chat tab.
 
+### Permission notifications
+
+When the agent asks for permission, a notification with **Once**, **Always** and
+**Reject** lets it be answered with the app in the background or closed, without
+opening it: the action sends the decision to the server with a background
+request. Opening the notification does not answer anything; it opens the app and
+the permission stays in the chat card, next to the ones answered from the app.
+
+- While the app runs (also in the background, until iOS suspends it) the
+  notification arrives at once, except for the chat on screen, which shows its
+  card instead.
+- With the app closed, iOS decides when it wakes it to look at the server
+  (`BGAppRefreshTask`, declared in Info.plist with the `fetch` background mode):
+  the notification may take a few minutes, not seconds. iOS never delivers
+  anything new by itself, and an instant arrival would need a silent push from a
+  server of your own (APNs, with its key and a paid Apple Developer account),
+  which the app does not have.
+- **Settings → Agent permissions** turns these notifications on or off (on by
+  default). Turning them on asks iOS for permission to show them; if the user
+  has denied it, they have to allow it in iOS Settings.
+
 ### Terminal
 
 The terminal is a real PTY on the server, in the folder you choose.
@@ -496,7 +517,8 @@ cover tabs and workspace, connect links and QR, saved servers, message parser,
 the turn activity (from the event to the phase, with duplicates and out-of-order
 events), the mixing of the thread and the stream, Markdown in blocks, models,
 agents and slash commands, the key table and the PTY frames, file chunking,
-browser URLs, Tailscale detection and the app's internal self-checks.
+browser URLs, Tailscale detection, the permissions kept for their notifications
+and the app's internal self-checks.
 
 The app is built with Xcode (the **Opencode** scheme). The tests do not replace
 checking the interface: the foldable, the Mac keyboard and the screens are only
@@ -505,6 +527,10 @@ configuration.
 
 ## Known limitations
 
+- The permission notifications can be answered without opening the app; their
+  arrival with the app fully closed is up to iOS's background refresh, so it may
+  take a few minutes, and an instant arrival would need a silent push from a
+  server of your own (APNs).
 - No port proxy: the browser URL is typed by hand.
 - Each server keeps its own tabs on the device; the state of chats and terminals
   lives on the server.

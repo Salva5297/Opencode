@@ -1,19 +1,19 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-/// Suite de pruebas de la lógica pura de la app.
+/// Test suite for the app's pure logic.
 ///
-/// La app se compila con `Opencode.xcodeproj`. Este paquete no la empaqueta:
-/// compila solo los archivos sin SwiftUI ni UIKit para poder ejecutar
-/// `swift test` en el Mac, sin simulador y sin servidor. Al añadir un archivo
-/// de lógica pura hay que añadirlo también a `coreSources` y, si la prueba lo
-/// necesita, al proyecto de Xcode sigue entrando solo (es un grupo
-/// sincronizado).
+/// The app itself is built with `Opencode.xcodeproj`. This package does not
+/// bundle it: it compiles only the files without SwiftUI or UIKit so that
+/// `swift test` runs on the Mac, with no simulator and no server. A new pure
+/// logic file has to be added to `coreSources` too, and the Xcode project picks
+/// it up on its own (it is a synchronized group).
 let coreSources = [
     "Models/AgentActivity.swift",
     "Models/ChatModels.swift",
     "Models/ConnectionSettings.swift",
     "Models/FileModels.swift",
+    "Models/PermissionAlerts.swift",
     "Models/PtyModels.swift",
     "Models/ServerCatalog.swift",
     "Models/ServerPairing.swift",
@@ -45,8 +45,8 @@ let package = Package(
             exclude: [
                 "Assets.xcassets",
                 "Info.plist",
-                // Las vistas y todo lo que depende de SwiftUI o UIKit no se
-                // pueden compilar para macOS: quedan fuera del paquete.
+                // Views and everything that depends on SwiftUI or UIKit cannot
+                // be compiled for macOS: they are left out of the package.
                 "OpencodeApp.swift",
                 "Browser/BrowserPane.swift",
                 "Chat/AgentActivityBar.swift",

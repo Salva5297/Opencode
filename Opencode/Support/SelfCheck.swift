@@ -13,6 +13,39 @@ struct SelfCheckResult: Identifiable {
 enum SelfCheck {
     static func run() -> [SelfCheckResult] {
         [
+            check("Permisos: aviso, decisión y respuesta") {
+                var store = PermissionAlertStore()
+                let alert = PendingPermissionAlert(
+                    id: "perm_1",
+                    sessionID: "ses_1",
+                    action: "bash",
+                    resources: ["rm -rf build"],
+                    message: "¿Permitir?",
+                    chatTitle: "Refactor",
+                    serverName: "Mac"
+                )
+                store.add(alert)
+                guard !store.add(alert), store.alert(id: "perm_1") != nil else { return false }
+
+                guard PermissionAlerts.requestID(fromNotificationID: alert.notificationID) == "perm_1",
+                      PermissionDecision(actionID: PermissionDecision.always.actionID) == .always,
+                      PermissionDecision(actionID: "otra.cosa") == nil
+                else {
+                    return false
+                }
+
+                let body = PermissionAlerts.body(alert)
+                guard body.contains("bash"), body.contains("rm -rf build"), body.contains("Refactor")
+                else {
+                    return false
+                }
+
+                let decoded = PermissionAlertStore.decode(store.encoded())
+                guard decoded == store else { return false }
+
+                store.remove(id: "perm_1")
+                return store.isEmpty
+            },
             check("Pestaña de chat: ida y vuelta") {
                 try roundTrip(Tab.chat(sessionID: "ses_1"))
             },

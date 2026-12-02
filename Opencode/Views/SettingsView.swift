@@ -173,6 +173,34 @@ struct SettingsView: View {
                             }
                         }
 
+                        OCFormSection(title: model.t("Permisos del agente", "Agent permissions")) {
+                            Toggle(isOn: Binding(
+                                get: { model.notifiesPermissions },
+                                set: { model.setNotifiesPermissions($0) }
+                            )) {
+                                Text(model.t("Avisar con notificaciones", "Notify with notifications"))
+                                    .font(OCTheme.mono(11))
+                                    .foregroundStyle(OCTheme.textPrimary)
+                            }
+                            .tint(OCTheme.accent)
+
+                            Text(model.t(
+                                "Cuando el agente pide permiso con la app en segundo plano o cerrada, llega una notificación con «Una vez», «Siempre» y «Rechazar»: la respuesta se envía sin abrir la app, y al abrirla el permiso sigue en la tarjeta del chat.",
+                                "When the agent asks for permission with the app in the background or closed, a notification arrives with “Once”, “Always” and “Reject”: the answer is sent without opening the app, and opening it leaves the permission in the chat card."
+                            ))
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Text(model.t(
+                                "Con la app cerrada del todo, iOS decide cuándo la despierta para mirar el servidor: la notificación puede tardar unos minutos. Lo que llega mientras la app corre se avisa al instante.",
+                                "With the app fully closed, iOS decides when to wake it to look at the server: the notification may take a few minutes. What arrives while the app runs is announced at once."
+                            ))
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
                         OCFormSection(title: model.t("Configuración de OpenCode", "OpenCode configuration")) {
                             if let address = model.serverWebUIAddress {
                                 Text(address)

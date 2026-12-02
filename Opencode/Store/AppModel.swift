@@ -100,6 +100,11 @@ final class AppModel: ObservableObject {
     /// Language chosen in Settings. Changing it restarts the views.
     @Published var language: AppLanguage = AppLanguage.stored()
 
+    /// Whether the agent's permissions are announced with notifications, so
+    /// they can be answered with the app closed or in the background. On
+    /// unless turned off in Settings.
+    @Published var notifiesPermissions: Bool = PermissionAlerts.isEnabled()
+
     private var eventStream: EventStream?
     private var refreshTasks: [String: Task<Void, Never>] = [:]
     private var hasLoadedWorkspace = false
@@ -148,6 +153,8 @@ final class AppModel: ObservableObject {
         self.activeServerID = activeID
         self.settings = active?.connectionSettings ?? ConnectionSettings()
         self.password = active.map { Keychain.load(account: $0.keychainAccount) } ?? ""
+
+        PermissionNotifier.shared.configure(serverName: active?.displayName)
     }
 
     /// Changes the app's language and saves it for the next launch.
@@ -259,17 +266,31 @@ final class AppModel: ObservableObject {
         loadWorkspace()
         await connect()
         isBootstrapped = true
+
+        PermissionNotifier.shared.configure(serverName: activeBookmark?.displayName)
+        PermissionNotifier.shared.setForeground(true, visibleSessionID: activeTab?.tab.chatSessionID)
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            PermissionNotifier.shared.setForeground(
+                true,
+                visibleSessionID: activeTab?.tab.chatSessionID
+            )
+            // A permission may have been answered from a notification while
+            // the app was away: the chat cards are brought in line again.
+            Task { await refreshChatPermissions() }
             if pendingReconnect || !eventsConnected {
                 pendingReconnect = false
                 Task { await connect() }
             }
         case .background, .inactive:
-            break
+            // On the way out, one last look before iOS suspends the app, and
+            // the background refresh is queued so Permissions are not missed.
+            PermissionNotifier.shared.setForeground(false, visibleSessionID: nil)
+            BackgroundPermissionCheck.schedule()
+            Task { await PermissionNotifier.shared.pollServer() }
         @unknown default:
             break
         }
@@ -560,6 +581,7 @@ final class AppModel: ObservableObject {
             if let id = event.payload["data"]?["id"]?.stringValue
                 ?? event.payload["data"]?["requestID"]?.stringValue {
                 chat.removePermission(id: id)
+                PermissionNotifier.shared.clear(id: id)
             }
             return
         }
@@ -632,6 +654,10 @@ final class AppModel: ObservableObject {
 
         guard let permission = PermissionRequest.parse(value, sessionID: chat.sessionID) else { return }
         chat.addPermission(permission)
+
+        // A notification so it can be answered with the app in the background
+        // or closed; the chat card is not on screen when the chat is not shown.
+        PermissionNotifier.shared.post(permission, chatTitle: chat.title)
     }
 
     private func handlePtyEvent(_ event: ServerEvent) {
@@ -669,6 +695,19 @@ final class AppModel: ObservableObject {
             }
 
             self?.refreshTasks[sessionID] = nil
+        }
+    }
+
+    /// Reloads the open chats' permissions, after one may have been answered
+    /// from a notification with the app away.
+    private func refreshChatPermissions() async {
+        guard let client else { return }
+
+        for item in tabs {
+            guard case .chat(let sessionID) = item.tab, let chat = chats[sessionID] else {
+                continue
+            }
+            await chat.refreshPermissions(client: client)
         }
     }
 
@@ -962,6 +1001,10 @@ final class AppModel: ObservableObject {
         guard let item = tab(id) else { return }
         activeTabID = id
         markRead(item)
+
+        // The chat on screen shows its permissions in the chat card, so no
+        // banner is posted on top of it.
+        PermissionNotifier.shared.setVisibleChat(item.tab.chatSessionID)
 
         if splitTabID == id { splitTabID = nil }
         if bottomTabID == id { bottomTabID = nil }
@@ -1474,6 +1517,14 @@ final class AppModel: ObservableObject {
     func reply(permission: PermissionRequest, reply: String) async {
         guard let client, let chat = chats[permission.sessionID] else { return }
         await chat.reply(permission: permission, reply: reply, client: client)
+        PermissionNotifier.shared.clear(id: permission.id)
+    }
+
+    /// Turns the permission notifications on or off from Settings. Turning them
+    /// off withdraws the ones already posted.
+    func setNotifiesPermissions(_ value: Bool) {
+        notifiesPermissions = value
+        PermissionNotifier.shared.setEnabled(value)
     }
 
     // MARK: - Sessions
@@ -1523,6 +1574,7 @@ final class AppModel: ObservableObject {
             closeTab(item.id)
         }
         chats[session.id] = nil
+        PermissionNotifier.shared.clear(sessionID: session.id)
         return true
     }
 
