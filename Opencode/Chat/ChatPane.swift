@@ -65,7 +65,7 @@ struct ChatPane: View {
                 Spacer()
                 OCStatusDot(color: statusColor, size: 4)
                 Text(statusLabel)
-                    .font(OCTheme.mono(9, weight: .semibold))
+                    .font(OCTheme.mono(10, weight: .semibold))
                     .textCase(.uppercase)
                     .tracking(1)
                     .foregroundStyle(statusColor)
@@ -73,9 +73,10 @@ struct ChatPane: View {
 
             HStack(spacing: 8) {
                 Text(app.visibleTitle(for: chat))
-                    .font(OCTheme.mono(15, weight: .medium))
+                    .font(OCTheme.mono(16, weight: .medium))
                     .foregroundStyle(OCTheme.textBright)
                     .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer()
 
@@ -86,6 +87,11 @@ struct ChatPane: View {
                     .buttonStyle(OCGhostButtonStyle())
                 }
             }
+
+            // How full the context is, as a hairline under the title: the turn
+            // bar says what is happening, this says whether the next turn fits
+            // without having to open the menu.
+            contextRule
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -142,9 +148,7 @@ struct ChatPane: View {
                     return
                 }
                 pendingSteps = 0
-                withAnimation(.easeOut(duration: 0.18)) {
-                    proxy.scrollTo("bottom", anchor: .bottom)
-                }
+                follow(proxy)
             }
             .onChange(of: scrollRequest) { _, _ in
                 withAnimation(.easeOut(duration: 0.2)) {
@@ -158,6 +162,21 @@ struct ChatPane: View {
                 if pendingSteps > 0 {
                     newStepsButton(proxy)
                 }
+            }
+        }
+    }
+
+    /// Follows the end of the thread. While the agent writes, the text changes
+    /// many times per second and an animated scroll for each piece left an
+    /// animation running all the time: the view never rested, the scroll fell
+    /// behind and the app looked stuck. The animation is kept for the end of
+    /// the turn, when nothing else is moving.
+    private func follow(_ proxy: ScrollViewProxy) {
+        if chat.activity.isActive {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) {
+                proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
     }
@@ -465,6 +484,22 @@ struct ChatPane: View {
         return ChatContextUsage(used: used, limit: selectedModel?.contextLimit)
     }
 
+    /// The context as a 2 pt rule under the title. It only appears when the
+    /// server publishes the model's limit, because a bar with no total says
+    /// nothing; it turns amber from 70 % and red from 90 %.
+    @ViewBuilder
+    private var contextRule: some View {
+        if let usage = contextUsage, usage.limit != nil {
+            ProgressView(value: min(1, max(0, usage.fraction ?? 0)))
+                .progressViewStyle(.linear)
+                .tint(contextTint)
+                .frame(height: 2)
+                .padding(.top, 1)
+                .accessibilityLabel(app.t("Contexto de la conversación", "Conversation context"))
+                .accessibilityValue(contextLabel)
+        }
+    }
+
     /// `24.3k/200k`: what is used and the total, from which the remainder is
     /// deduced.
     private var contextLabel: String {
@@ -613,7 +648,7 @@ struct ChatPane: View {
                     Text(modifier.symbol)
                         .font(OCTheme.mono(13, weight: .medium))
                         .foregroundStyle(armed.contains(modifier) ? OCTheme.canvas : OCTheme.textPrimary)
-                        .frame(minWidth: 28, minHeight: 28)
+                        .frame(minWidth: 30, minHeight: 30)
                         .background(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .fill(armed.contains(modifier) ? OCTheme.accent : OCTheme.surfaceButton)
@@ -675,11 +710,12 @@ struct ChatPane: View {
                     Image(systemName: sendSymbol)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(canSend ? OCTheme.canvas : OCTheme.textMuted)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
                         .background(
                             RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                                 .fill(canSend ? OCTheme.textBright : OCTheme.surfaceButton)
                         )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
@@ -765,9 +801,17 @@ struct ChatPane: View {
 /// separate blocks and always expanded; the agent's process (what it thinks
 /// and what it runs) goes in blocks that fold on their own when done and can
 /// be opened and closed by hand.
-struct ChatMessageRow: View {
+struct ChatMessageRow: View, Equatable {
     @EnvironmentObject private var app: AppModel
     let message: ChatMessage
+
+    /// Only the message decides whether the row is drawn again. The thread is
+    /// read again every 1.5 s and the stream publishes up to 20 times a second:
+    /// without this, every row of a long conversation was rebuilt on each
+    /// change, and the chat stopped answering.
+    static func == (lhs: ChatMessageRow, rhs: ChatMessageRow) -> Bool {
+        lhs.message == rhs.message
+    }
 
     var body: some View {
         switch message.role {
@@ -785,7 +829,7 @@ struct ChatMessageRow: View {
     private var userRow: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("user")
-                .font(OCTheme.mono(9, weight: .semibold))
+                .font(OCTheme.mono(10, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(1.2)
                 .foregroundStyle(OCTheme.accent)
@@ -880,7 +924,7 @@ struct ChatMessageRow: View {
     private var timestampLabel: some View {
         if let timestamp = message.timestamp {
             Text(timestamp, style: .time)
-                .font(OCTheme.mono(9))
+                .font(OCTheme.mono(10))
                 .foregroundStyle(OCTheme.textFaint)
         }
     }
@@ -897,9 +941,15 @@ struct ChatMessageRow: View {
 
 /// A step of the agent: reasoning, tool or shell. It expands on its own while
 /// it works and folds when it ends; from then on the tap rules.
-struct ChatStepView: View {
+struct ChatStepView: View, Equatable {
     @EnvironmentObject private var app: AppModel
     let block: ChatBlock
+
+    /// A step is drawn again only when it changed: the whole process of a long
+    /// turn is not rebuilt on every publish of the thread.
+    static func == (lhs: ChatStepView, rhs: ChatStepView) -> Bool {
+        lhs.block == rhs.block
+    }
 
     /// What the user chose. `nil` follows the automatic rule: expanded while
     /// the step works or has failed, folded once it ended.
@@ -925,7 +975,7 @@ struct ChatStepView: View {
                 // The body is not selected by hand: taps fold the block, and
                 // its text is copied whole from the menu.
                 Text(visibleBody)
-                    .font(OCTheme.mono(11))
+                    .font(OCTheme.mono(12))
                     .foregroundStyle(OCTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1014,7 +1064,7 @@ struct ChatStepView: View {
             statusGlyph
 
             Text(title)
-                .font(OCTheme.mono(9, weight: .semibold))
+                .font(OCTheme.mono(10, weight: .semibold))
                 .textCase(.uppercase)
                 .tracking(1)
                 .foregroundStyle(tint)
@@ -1022,7 +1072,7 @@ struct ChatStepView: View {
 
             if !isExpanded, let preview {
                 Text(preview)
-                    .font(OCTheme.mono(10))
+                    .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.textFaint)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1077,22 +1127,29 @@ struct ChatStepView: View {
         }
     }
 
-    /// First line of the step, to recognise it with the block folded.
+    /// First line of the step, to recognise it with the block folded. It is
+    /// taken up to the first line break, without splitting the whole body: a
+    /// tool's output can be megabytes and it was split on every frame.
     private var preview: String? {
-        guard let line = block.body.split(separator: "\n").first else { return nil }
-        let text = line.trimmingCharacters(in: .whitespaces)
+        let end = block.body.firstIndex(of: "\n") ?? block.body.endIndex
+        let text = String(block.body[..<end]).trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : text
     }
 }
 
 /// The agent's answer. It goes apart from the process, always expanded and
 /// with no folding control: it never stops being visible.
-struct ChatAnswerBlock: View {
+struct ChatAnswerBlock: View, Equatable {
     @EnvironmentObject private var app: AppModel
     let text: String
     /// The answer is already closed: its Markdown can be interpreted. While
     /// the agent writes, the text is drawn as is, and that is what changes.
     var isFinished: Bool = true
+
+    /// The answer is drawn again only when its text changed.
+    static func == (lhs: ChatAnswerBlock, rhs: ChatAnswerBlock) -> Bool {
+        lhs.text == rhs.text && lhs.isFinished == rhs.isFinished
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -1122,10 +1179,18 @@ struct ChatAnswerBlock: View {
 
 /// The answer interpreted as Markdown. It is analysed once per text: the
 /// thread is polled every 1.5 s and cannot be re-split on every refresh.
-private struct ChatAnswerMarkdown: View {
+private struct ChatAnswerMarkdown: View, Equatable {
     let text: String
 
     @State private var blocks: [MarkdownBlock] = []
+    /// The text the blocks were taken from, so the same answer is not split
+    /// twice when the view comes back.
+    @State private var parsed = ""
+
+    /// The answer is drawn again only when its text changed.
+    static func == (lhs: ChatAnswerMarkdown, rhs: ChatAnswerMarkdown) -> Bool {
+        lhs.text == rhs.text
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1143,8 +1208,24 @@ private struct ChatAnswerMarkdown: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
         .task(id: text) {
-            blocks = MarkdownBlock.parse(text)
+            await parse()
         }
+    }
+
+    /// Splits the answer off the main thread: a very long answer used to be
+    /// split in the middle of the frame and the app stopped answering until
+    /// it finished.
+    private func parse() async {
+        guard text != parsed else { return }
+
+        let value = text
+        let parsedBlocks = await Task.detached(priority: .userInitiated) {
+            MarkdownBlock.parse(value)
+        }.value
+
+        guard !Task.isCancelled else { return }
+        parsed = value
+        blocks = parsedBlocks
     }
 }
 
@@ -1160,7 +1241,7 @@ struct ChatWorkingRow: View {
                 .tint(OCTheme.amber)
 
             Text(app.t("El agente está trabajando…", "The agent is working…"))
-                .font(OCTheme.mono(10))
+                .font(OCTheme.mono(11))
                 .foregroundStyle(OCTheme.textSecondary)
 
             Spacer(minLength: 0)
@@ -1169,29 +1250,46 @@ struct ChatWorkingRow: View {
     }
 }
 
-struct PermissionCard: View {
+struct PermissionCard: View, Equatable {
     @EnvironmentObject private var app: AppModel
     let permission: PermissionRequest
 
+    /// The card is drawn again only when the permission changed.
+    static func == (lhs: PermissionCard, rhs: PermissionCard) -> Bool {
+        lhs.permission == rhs.permission
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(app.t("Permiso", "Permission")) · \(permission.action)")
-                .font(OCTheme.mono(9, weight: .semibold))
-                .textCase(.uppercase)
-                .tracking(1.2)
-                .foregroundStyle(OCTheme.amber)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(OCTheme.amber)
+
+                Text(app.t("Permiso", "Permission"))
+                    .font(OCTheme.mono(10, weight: .semibold))
+                    .textCase(.uppercase)
+                    .tracking(1.3)
+                    .foregroundStyle(OCTheme.amber)
+
+                Spacer(minLength: 4)
+
+                Text(permission.action)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.textSecondary)
+                    .lineLimit(1)
+            }
 
             if !permission.resources.isEmpty {
                 Text(permission.resources.joined(separator: " · "))
-                    .font(OCTheme.mono(10))
+                    .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.textSecondary)
                     .lineLimit(2)
             }
 
             if let message = permission.message, !message.isEmpty {
                 Text(message)
-                    .font(OCTheme.mono(11))
+                    .font(OCTheme.mono(12))
                     .foregroundStyle(OCTheme.textPrimary)
                     .lineLimit(2)
             }
@@ -1207,26 +1305,25 @@ struct PermissionCard: View {
                 }
                 .buttonStyle(OCSecondaryButtonStyle())
 
+                Spacer(minLength: 0)
+
                 Button(app.t("Rechazar", "Reject")) {
                     Task { await app.reply(permission: permission, reply: "reject") }
                 }
                 .buttonStyle(OCGhostButtonStyle())
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
-                .fill(OCTheme.amber.opacity(0.08))
-        )
-        .overlay(alignment: .leading) {
+        .background(OCTheme.surfaceRaised)
+        .overlay(alignment: .top) {
+            // The amber edge says it needs an answer now. The card is a flat
+            // panel with that single rule, not a rounded card with a coloured
+            // left border.
             Rectangle()
                 .fill(OCTheme.amber)
-                .frame(width: 2)
+                .frame(height: 1)
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
-                .stroke(OCTheme.amber.opacity(0.35), lineWidth: 1)
-        )
+        .accessibilityElement(children: .contain)
     }
 }

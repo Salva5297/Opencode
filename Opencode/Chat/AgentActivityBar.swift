@@ -11,6 +11,12 @@ struct AgentActivityBar: View {
     /// Brings the thread to the step being shown.
     var onFocus: (() -> Void)?
 
+    /// Start of the watchdog's clock. `TimelineView` takes its schedule as a
+    /// value: asking for `Date()` in the body built it again on every frame,
+    /// and while the turn runs the bar is drawn up to 20 times a second, so the
+    /// count only ever restarted.
+    @State private var watchdogStart = Date()
+
     private var activity: AgentActivity { chat.activity }
 
     var body: some View {
@@ -36,13 +42,13 @@ struct AgentActivityBar: View {
 
             if !activity.filesChanged.isEmpty {
                 Text("\(activity.filesChanged.count) \(app.t("ficheros", "files"))")
-                    .font(OCTheme.mono(9))
+                    .font(OCTheme.mono(10))
                     .foregroundStyle(OCTheme.textFaint)
             }
 
             if let tokens = activity.tokens {
                 Text(ChatContextUsage.short(tokens))
-                    .font(OCTheme.mono(9))
+                    .font(OCTheme.mono(10))
                     .foregroundStyle(OCTheme.textFaint)
             }
 
@@ -113,6 +119,13 @@ struct AgentActivityBar: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 12)
+                // The lock beats while it waits for an answer: the one thing
+                // that needs the user becomes the only thing moving.
+                .symbolEffect(
+                    .pulse,
+                    options: .repeating,
+                    isActive: activity.phase.isWaitingPermission
+                )
         default:
             ProgressView()
                 .controlSize(.mini)
@@ -131,7 +144,7 @@ struct AgentActivityBar: View {
                 countsDown: true,
                 showsHours: false
             )
-            .font(OCTheme.mono(9))
+            .font(OCTheme.mono(10))
             .monospacedDigit()
             .foregroundStyle(tint)
         } else if let started = activity.startedAt {
@@ -140,7 +153,7 @@ struct AgentActivityBar: View {
                 countsDown: false,
                 showsHours: false
             )
-            .font(OCTheme.mono(9))
+            .font(OCTheme.mono(10))
             .monospacedDigit()
             .foregroundStyle(OCTheme.textFaint)
         }
@@ -149,13 +162,13 @@ struct AgentActivityBar: View {
     /// The watchdog: if the server has gone quiet, it says so instead of
     /// pretending the agent is working.
     private var staleLabel: some View {
-        TimelineView(.periodic(from: Date(), by: 5)) { context in
+        TimelineView(.periodic(from: watchdogStart, by: 5)) { context in
             if let last = activity.lastEventAt,
                context.date.timeIntervalSince(last) > 20 {
                 Text(
                     "\(app.t("sin novedades", "no news")) \(Int(context.date.timeIntervalSince(last))) s"
                 )
-                .font(OCTheme.mono(9))
+                .font(OCTheme.mono(10))
                 .foregroundStyle(OCTheme.textFaint)
                 .lineLimit(1)
             }

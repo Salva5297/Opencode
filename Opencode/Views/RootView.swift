@@ -202,7 +202,10 @@ struct RootView: View {
                 ChatPane(chat: chat)
                     .onAppear { model.ensureReady(item) }
             } else {
+                // The chat is built on appearing too: without it the tab
+                // stayed on "Preparando pestaña" and never tried again.
                 loading
+                    .onAppear { model.ensureReady(item) }
             }
 
         case .terminal(let ptyID, _):
@@ -387,9 +390,11 @@ struct RootView: View {
 
     /// First use: there is no saved server, so the first thing is to pair one.
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
+            OCEyebrow(text: "opencode for iOS")
+
             Text("Conecta tu OpenCode")
-                .font(OCTheme.mono(22))
+                .font(OCTheme.mono(24, weight: .medium))
                 .foregroundStyle(OCTheme.textBright)
 
             Text("Escanea el código QR que muestra tu ordenador o pega su enlace. La app guarda la dirección y la contraseña en el Llavero.")
@@ -407,23 +412,42 @@ struct RootView: View {
             VStack(alignment: .leading, spacing: 8) {
                 OCEyebrow(text: "En tu ordenador")
 
-                Text("opencode serve --hostname 0.0.0.0 --port 4096")
-                    .font(OCTheme.mono(11))
-                    .foregroundStyle(OCTheme.textPrimary)
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
-                            .fill(OCTheme.surfaceRaised)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
-                            .stroke(OCTheme.borderSoft, lineWidth: 1)
-                    )
+                // The command is the first thing anyone needs: it can be copied
+                // instead of typed, which is what the reference does with a
+                // selection handle alone.
+                HStack(spacing: 8) {
+                    Text("opencode serve --hostname 0.0.0.0 --port 4096")
+                        .font(OCTheme.mono(11))
+                        .foregroundStyle(OCTheme.textPrimary)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    Spacer(minLength: 0)
+
+                    Button {
+                        UIPasteboard.general.string = "opencode serve --hostname 0.0.0.0 --port 4096"
+                        Haptics.success()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(OCGhostButtonStyle())
+                    .accessibilityLabel("Copy the command")
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .fill(OCTheme.surfaceRaised)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                        .stroke(OCTheme.borderSoft, lineWidth: 1)
+                )
 
                 Text("En el ordenador, el script pair-qr.sh del repositorio muestra el QR de emparejamiento. También puedes compartir el QR desde otro iPhone que ya use la app.")
-                    .font(OCTheme.mono(10))
+                    .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -438,9 +462,11 @@ struct RootView: View {
 
     /// Server ready and no tabs open: a starting point to work.
     private var readyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
+            OCEyebrow(text: "opencode")
+
             Text(model.t("Sin pestañas", "No tabs"))
-                .font(OCTheme.mono(22, weight: .regular))
+                .font(OCTheme.mono(24, weight: .medium))
                 .foregroundStyle(OCTheme.textBright)
 
             Text(model.t("Abre una sesión, una terminal o un navegador. Cada pestaña mantiene su propio estado.", "Open a session, a terminal or a browser. Each tab keeps its own state."))

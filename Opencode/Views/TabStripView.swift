@@ -20,7 +20,7 @@ struct TabStripView: View {
             NewTabMenu(compact: compact, onNewBrowser: onNewBrowser)
                 .padding(.horizontal, 8)
         }
-        .frame(height: 40)
+        .frame(height: OCTheme.tapTarget)
         .background(OCTheme.canvas)
         .overlay(alignment: .bottom) {
             OCDivider()
@@ -45,7 +45,7 @@ private struct TabItemView: View {
                 .opacity(model.indicator(for: item) == .none ? 0 : 1)
 
             Image(systemName: item.tab.iconName)
-                .font(.system(size: 9))
+                .font(.system(size: 10))
                 .foregroundStyle(isActive ? OCTheme.textSecondary : OCTheme.textFaint)
 
             Text(model.title(for: item))
@@ -56,7 +56,7 @@ private struct TabItemView: View {
 
             if model.unread(for: item) > 0 {
                 Text("\(min(model.unread(for: item), 99))")
-                    .font(OCTheme.mono(8, weight: .bold))
+                    .font(OCTheme.mono(9, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
@@ -66,15 +66,19 @@ private struct TabItemView: View {
                     )
             }
 
+            // The close mark stays small, as on the site, and its tap target
+            // grows to the strip's height so it is not a 13 pt bullseye.
             Button {
                 model.closeTab(item.id)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundStyle(OCTheme.textFaint)
-                    .frame(width: 13, height: 13)
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(isActive ? OCTheme.textSecondary : OCTheme.textFaint)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(model.t("Cerrar \(model.title(for: item))", "Close \(model.title(for: item))"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -88,6 +92,9 @@ private struct TabItemView: View {
         .onTapGesture {
             model.selectTab(item.id)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityValue(unreadValue)
         .contextMenu {
             Button {
                 draftTitle = model.title(for: item)
@@ -125,6 +132,13 @@ private struct TabItemView: View {
         } message: {
             Text("El nombre vacío devuelve el título que da el servidor. En un chat se cambia también en el servidor.")
         }
+    }
+
+    /// What the tab says for VoiceOver: the unread count, if any.
+    private var unreadValue: String {
+        let count = model.unread(for: item)
+        guard count > 0 else { return "" }
+        return model.t("\(count) mensajes sin leer", "\(count) unread messages")
     }
 }
 
@@ -167,9 +181,9 @@ struct NewTabMenu: View {
             }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(OCTheme.textSecondary)
-                .frame(width: compact ? 24 : 26, height: compact ? 24 : 26)
+                .frame(width: compact ? 28 : 30, height: compact ? 28 : 30)
                 .background(
                     RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                         .fill(OCTheme.surfaceButton)
@@ -178,6 +192,10 @@ struct NewTabMenu: View {
                     RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                         .stroke(OCTheme.border, lineWidth: 1)
                 )
+                // The box stays at 30 pt and the tap target grows to 44.
+                .frame(width: OCTheme.tapTarget, height: OCTheme.tapTarget)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(model.t("Nueva pestaña", "New tab"))
     }
 }

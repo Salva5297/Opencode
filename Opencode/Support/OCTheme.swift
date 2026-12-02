@@ -33,6 +33,11 @@ enum OCTheme {
     static let radiusControl: CGFloat = 4
     static let radiusPanel: CGFloat = 6
 
+    // Hit areas: the site's controls are small, so the visible box stays small
+    // and the tap target grows around it, up to 44 pt as iOS asks.
+    static let tapTarget: CGFloat = 44
+    static let controlHeight: CGFloat = 30
+
     // Typography: all of the site's UI is monospaced
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
@@ -113,11 +118,15 @@ struct OCPrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(minHeight: OCTheme.controlHeight + 4)
             .background(
                 RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                     .fill(OCTheme.textBright)
             )
             .opacity(configuration.isPressed ? 0.85 : 1)
+            .contentShape(
+                RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+            )
     }
 }
 
@@ -128,9 +137,13 @@ struct OCSecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(OCTheme.textPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
+            .frame(minHeight: OCTheme.controlHeight)
             .background(
                 RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                     .fill(configuration.isPressed ? OCTheme.chip : OCTheme.surfaceButton)
+            )
+            .contentShape(
+                RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
             )
     }
 }
@@ -138,12 +151,14 @@ struct OCSecondaryButtonStyle: ButtonStyle {
 struct OCGhostButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(OCTheme.mono(10, weight: .semibold))
+            .font(OCTheme.mono(11, weight: .semibold))
             .textCase(.uppercase)
             .tracking(0.8)
             .foregroundStyle(configuration.isPressed ? OCTheme.textBright : OCTheme.textSecondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .lineLimit(1)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .frame(minHeight: OCTheme.controlHeight)
             .background(
                 RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                     .fill(configuration.isPressed ? OCTheme.surfaceButton : Color.clear)
@@ -151,6 +166,9 @@ struct OCGhostButtonStyle: ButtonStyle {
             .overlay(
                 RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                     .stroke(OCTheme.border, lineWidth: 1)
+            )
+            .contentShape(
+                RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
             )
     }
 }

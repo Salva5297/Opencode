@@ -282,7 +282,8 @@ Each chat tab is an OpenCode session.
   which does the same as `/compact`. What is used comes from the tokens of the
   agent's last turn (input plus cache read plus output), counted since the last
   compaction; the limit, from `limit.context` of the chosen model, and if the
-  server does not publish it only the used tokens are shown.
+  server does not publish it only the used tokens are shown. The same usage is
+  the 2 pt rule under the chat's title (see [Design](#design)).
 - Your prompt and the agent's answer are always separate blocks and never fold:
   the answer stays in view, apart from the process that produced it, with its blue
   rule on the left. The answer is interpreted as **Markdown** —headings, lists,
@@ -502,6 +503,64 @@ API assumptions:
   `cursor`.
 - Responses and events are read with a generic JSON so new server fields are
   tolerated.
+
+## Design
+
+The interface follows OpenCode's web visual system: near-black canvas
+(`#0A0A0A`), one monospaced typeface, 1 px rules instead of shadows, 2–6 px
+corners and one blue accent used sparingly.
+
+- **Type**: the session title at 16 pt, the thread's text at 12–13 pt,
+  uppercase labels at 10 pt with tracking and meta lines at 11 pt. Nothing that
+  is read is drawn under 10 pt, and the numbers that tick are monospaced digits.
+- **Tap targets**: the visible control stays small, as on the site, and its tap
+  target grows to 44 pt (`OCTheme.tapTarget`). The tab strip is 44 pt tall, a
+  tab's close mark keeps a 28 pt box inside it, and **+** keeps a 30 pt box with
+  a 44 pt target.
+- **Tab strip**: the active tab is the one with a raised surface and a 1 px
+  bright rule on top; each tab shows its state dot, its name and its unread
+  count, and the whole tab is one VoiceOver element.
+- **Context rule**: a 2 pt rule under the chat's title shows how full the
+  context is (`24.3k/200k`). It turns amber from 70 % and red from 90 %, so the
+  limit is seen without opening the menu, and it only appears when the server
+  publishes the model's limit.
+- **Permission card**: a flat panel with a single amber rule on top (not a
+  rounded card with a coloured left border) and a lock that beats while it
+  waits for an answer, because answering it is the only thing that moves the
+  turn.
+- **First screen**: with no server saved, it shows the pairing QR and the
+  `opencode serve` command with a copy button, so the command is not typed by
+  hand.
+
+## Performance and stability
+
+The turn arrives through the event stream and the thread is also read again
+every 1.5 s: the app draws many times per second, which shows in long
+conversations.
+
+- Each message and each step is drawn again **only when it changed**: publishing
+  the same value does not rebuild the whole conversation.
+- The answer is read as Markdown **once and off the main thread**; the turn bar
+  and the steps only show the beginning or the last 12 lines, never the whole
+  block.
+- While the agent writes, the thread follows the end **without animation** (an
+  animation for every piece left the scroll behind and the thread short of its
+  end); the animation is kept for the close of the turn and for the **New
+  steps** button.
+- The terminal gathers what arrives (a command like `yes` sends thousands of
+  frames per second) and hands it over every 16 ms, with a limit: it used to
+  leave the app inside the terminal and stop answering. A piece that is not
+  UTF-8 is dropped in a bounded loop, not byte by byte.
+- Connecting does not happen twice at once (the start, the return to the
+  foreground and **Reconnect**): one event stream and one poll per server.
+  Coming back to the foreground resumes the poll of the sessions that are still
+  working.
+- A tab opened with no connection no longer stays on **Preparing tab**: it keeps
+  its view and loads when the server is back.
+
+`Tests/OpencodeCoreTests/StreamTextTests.swift` covers what the turn adds up
+(deltas are appended in place with the same rule as the merger) and that what
+the bar shows stays bounded.
 
 ## Checks
 
