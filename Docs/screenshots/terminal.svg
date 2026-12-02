@@ -34,7 +34,7 @@
 
   <!-- tab strip: terminal active -->
   <circle cx="12" cy="108" r="2" fill="#737373"/>
-  <text x="19" y="112" font-size="12" fill="#737373">crear login</text>
+  <text x="19" y="112" font-size="12" fill="#737373">create login</text>
   <rect x="118" y="88" width="1" height="40" fill="#1F1F1F"/>
 
   <rect x="119" y="88" width="112" height="40" fill="#171717"/>
@@ -60,7 +60,7 @@
 
   <!-- terminal output -->
   <g font-size="12">
-    <text x="16" y="160" fill="#EDEDED">$ cd ~/proyecto</text>
+    <text x="16" y="160" fill="#EDEDED">$ cd ~/project</text>
     <text x="16" y="186" fill="#EDEDED">$ git status</text>
     <text x="16" y="210" fill="#737373">On branch main</text>
     <text x="16" y="232" fill="#737373">nothing to commit, working tree clean</text>
