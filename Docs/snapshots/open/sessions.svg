@@ -50,11 +50,9 @@
 
   <!-- left pane: the server's sessions -->
   <text x="16" y="66" font-size="10" font-weight="600" fill="#737373" letter-spacing="1.3">SERVER · SESSIONS</text>
-  <text x="16" y="50" font-size="0" fill="#0A0A0A">.</text>
-  <rect x="264" y="78" width="108" height="30" rx="4" fill="#FAFAFA"/>
-  <text x="318" y="98" font-size="11" font-weight="500" fill="#0A0A0A" text-anchor="middle">New session</text>
-  <rect x="378" y="78" width="0" height="0" fill="#0A0A0A"/>
-  <rect x="0" y="118" width="387" height="1" fill="#1F1F1F"/>
+  <rect x="264" y="54" width="108" height="30" rx="4" fill="#FAFAFA"/>
+  <text x="318" y="74" font-size="11" font-weight="500" fill="#0A0A0A" text-anchor="middle">New session</text>
+  <rect x="0" y="96" width="387" height="1" fill="#1F1F1F"/>
 
   <g>
     <text x="16" y="148" font-size="13" fill="#EDEDED">Refactor auth middleware</text>
