@@ -32,6 +32,7 @@ let coreSources = [
     "Support/JSONValue.swift",
     "Support/Localization.swift",
     "Support/SelfCheck.swift",
+    "Support/VoiceText.swift",
     "Terminal/TerminalKeyTable.swift"
 ]
 
@@ -52,6 +53,7 @@ let package = Package(
                 "Chat/AgentActivityBar.swift",
                 "Chat/ChatPane.swift",
                 "Chat/ChatSessionModel.swift",
+                "Chat/VoiceDictation.swift",
                 "Files/FileDocument.swift",
                 "Files/FilePane.swift",
                 "Files/FilesPane.swift",

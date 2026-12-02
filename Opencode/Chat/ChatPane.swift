@@ -8,6 +8,10 @@ struct ChatPane: View {
     /// Modifiers armed on the chat's keyboard bar.
     @State private var armed: Set<TerminalKeyboardModifier> = []
 
+    /// Dictation: the prompt is asked out loud and written in the composer,
+    /// so it can be read and changed before it is sent.
+    @StateObject private var voice = VoiceDictation()
+
     /// The user is reading the end of the thread: only then is it followed.
     @State private var isNearBottom = true
     /// Steps that arrived while the user was reading further up.
@@ -682,6 +686,8 @@ struct ChatPane: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            voiceNotice
+
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(app.t("Escribe un mensaje…", "Type a message…"), text: $chat.draft, axis: .vertical)
                     .lineLimit(1...6)
@@ -703,6 +709,27 @@ struct ChatPane: View {
                     .onSubmit {
                         Task { await app.sendPrompt(sessionID: chat.sessionID) }
                     }
+
+                // Dictation: the prompt is asked out loud instead of typed,
+                // and what is heard is written in the field above.
+                Button(action: toggleVoice) {
+                    Image(systemName: voice.isBusy ? "waveform" : "mic")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(voice.isBusy ? OCTheme.canvas : OCTheme.textSecondary)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
+                                .fill(voice.isBusy ? OCTheme.accent : OCTheme.surfaceButton)
+                        )
+                        .contentShape(Rectangle())
+                        .symbolEffect(.variableColor.iterative, isActive: voice.isListening)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    voice.isBusy
+                        ? app.t("Terminar el dictado", "Stop dictation")
+                        : app.t("Dictar el mensaje", "Dictate the message")
+                )
 
                 Button {
                     Task { await app.sendPrompt(sessionID: chat.sessionID) }
@@ -734,6 +761,90 @@ struct ChatPane: View {
         }
         .padding(10)
         .background(OCTheme.canvas)
+    }
+
+    /// What dictation is hearing, and what it failed at. While it listens, the
+    /// transcript is drawn as it arrives; when it ends, it is added to the
+    /// composer, so nothing that was written by hand is lost.
+    @ViewBuilder
+    private var voiceNotice: some View {
+        switch voice.state {
+        case .starting, .listening:
+            HStack(spacing: 8) {
+                VoiceWaveform(level: voice.level)
+
+                Text(
+                    voice.transcript.isEmpty
+                        ? app.t("Escuchando…", "Listening…")
+                        : voice.transcript
+                )
+                .font(OCTheme.mono(11))
+                .foregroundStyle(
+                    voice.transcript.isEmpty ? OCTheme.textMuted : OCTheme.textPrimary
+                )
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(app.t("Listo", "Done")) { finishVoice() }
+                    .buttonStyle(OCGhostButtonStyle())
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(OCTheme.surfaceRaised)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(OCTheme.accent)
+                    .frame(height: 1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(app.t("Dictado", "Dictation"))
+
+        case .unavailable(let message):
+            HStack(spacing: 8) {
+                Text(message)
+                    .font(OCTheme.mono(10))
+                    .foregroundStyle(OCTheme.amber)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    voice.dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(OCTheme.textMuted)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(app.t("Cerrar el aviso", "Dismiss the notice"))
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 4)
+
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    private func toggleVoice() {
+        if voice.isBusy {
+            finishVoice()
+            return
+        }
+
+        Haptics.tap()
+        voice.start()
+    }
+
+    /// Ends dictation and writes what was heard in the composer: it is added
+    /// to what was already written, never in place of it.
+    private func finishVoice() {
+        let spoken = voice.stop()
+        guard !spoken.isEmpty else { return }
+
+        chat.draft = VoiceText.insert(spoken, into: chat.draft)
+        Haptics.success()
     }
 
     /// A command runs on the server: the button announces it with `⏎`.
