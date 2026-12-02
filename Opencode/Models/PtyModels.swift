@@ -26,10 +26,10 @@ struct PtyInfo: Hashable {
     }
 }
 
-/// De qué endpoint sale la terminal. OpenCode 2.2 tiene dos: `POST /api/pty`
-/// (el clásico) y `POST /api/experimental/session/{id}/terminal`, que es el
-/// interactivo de verdad y el único que funciona en 2.2. Se distingue por el
-/// prefijo que el servidor pone a los identificadores persistentes.
+/// Which endpoint the terminal comes from. OpenCode 2.2 has two: `POST /api/pty`
+/// (the classic one) and `POST /api/experimental/session/{id}/terminal`, which
+/// is the truly interactive one and the only one that works in 2.2. They are
+/// told apart by the prefix the server puts on persistent identifiers.
 enum TerminalBackend: Equatable {
     case classic
     case persistent

@@ -86,18 +86,18 @@ final class AppModel: ObservableObject {
     @Published var servers: [ServerBookmark] = []
     @Published var activeServerID: UUID?
 
-    /// Catálogo del servidor activo: modelos, agentes y comandos de barra. Es
-    /// el mismo para todas las pestañas y se recarga al conectar.
+    /// Active server's catalogue: models, agents and slash commands. It is the
+    /// same for every tab and is reloaded on connect.
     @Published var models: [ModelInfo] = []
     @Published var agents: [AgentInfo] = []
     @Published var commands: [SlashCommand] = []
     @Published var isCatalogLoading = false
 
-    /// Sección visible de la app. Vive aquí para que abrir un fichero desde
-    /// Archivos lleve directo a la pestaña de código.
+    /// Visible section of the app. It lives here so opening a file from Files
+    /// leads straight to the code tab.
     @Published var activeSection: RootSection = .work
 
-    /// Idioma elegido en Ajustes. Reinicia las vistas al cambiarlo.
+    /// Language chosen in Settings. Changing it restarts the views.
     @Published var language: AppLanguage = AppLanguage.stored()
 
     private var eventStream: EventStream?
@@ -107,12 +107,12 @@ final class AppModel: ObservableObject {
     private var serverDirectoryCache: String?
     private var knownDirectories: [String: Bool] = [:]
 
-    /// OpenCode 2.2 trae terminales persistentes, que viven dentro de una
-    /// sesión del servidor. `POST /api/pty` (el PTY clásico) responde 500 en
-    /// esa versión, así que se usa lo que anuncia `capabilities`.
+    /// OpenCode 2.2 brings persistent terminals, which live inside a server
+    /// session. `POST /api/pty` (the classic PTY) answers 500 in that
+    /// version, so what `capabilities` announces is used.
     private(set) var supportsPersistentPTY = false
 
-    /// Sesión del servidor que aloja las terminales persistentes de la app.
+    /// Server session that hosts the app's persistent terminals.
     private var terminalHostSessionID: String?
 
     init() {
@@ -121,8 +121,8 @@ final class AppModel: ObservableObject {
 
         AppLanguage.current = AppLanguage.stored()
 
-        // Las versiones anteriores guardaban un único servidor: se convierte en
-        // el primer marcador, conservando su contraseña y sus pestañas.
+        // Earlier versions stored a single server: it becomes the first
+        // bookmark, keeping its password and its tabs.
         if !ServerBookmarksStorage.hasStored(), let legacy = SettingsStorage.load() {
             let bookmark = ServerBookmark(
                 baseURL: legacy.baseURL,
@@ -150,13 +150,13 @@ final class AppModel: ObservableObject {
         self.password = active.map { Keychain.load(account: $0.keychainAccount) } ?? ""
     }
 
-    /// Cambia el idioma de la app y lo guarda para el próximo arranque.
+    /// Changes the app's language and saves it for the next launch.
     func setLanguage(_ value: AppLanguage) {
         language = value
         value.save()
     }
 
-    /// Texto en el idioma de la app.
+    /// Text in the app's language.
     func t(_ spanish: String, _ english: String) -> String {
         language.isEnglish ? english : spanish
     }
@@ -170,7 +170,7 @@ final class AppModel: ObservableObject {
         servers.first { $0.id == activeServerID }
     }
 
-    /// Lo necesario para emparejar otro dispositivo con el servidor activo.
+    /// What is needed to pair another device with the active server.
     var activePairing: ServerPairing? {
         guard let bookmark = activeBookmark,
               let base = ServerPairing.normalizedBaseURL(settings.baseURL)
@@ -187,9 +187,9 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// Directorio de partida para el árbol de archivos: el de la terminal
-    /// activa o, si no, la carpeta por defecto de las sesiones. El árbol en sí
-    /// enseña todo el sistema desde `/`.
+    /// Starting directory for the file tree: the active terminal's or, if
+    /// none, the sessions' default folder. The tree itself shows the whole
+    /// system from `/`.
     var filesDirectory: String {
         if let item = activeTab, case .terminal(_, let cwd) = item.tab, !cwd.isEmpty {
             return cwd
@@ -200,12 +200,12 @@ final class AppModel: ObservableObject {
         return configured
     }
 
-    /// Raíz del árbol de archivos, configurable por servidor en Ajustes.
+    /// File tree root, configurable per server in Settings.
     var filesRootDirectory: String {
         settings.normalizedFilesDirectory
     }
 
-    /// Cambia solo la raíz del árbol, sin reconectar ni tocar las pestañas.
+    /// Changes only the tree's root, without reconnecting or touching tabs.
     func setFilesRoot(_ path: String) {
         let value = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value != settings.filesDirectory else { return }
@@ -215,8 +215,8 @@ final class AppModel: ObservableObject {
         updateActiveBookmark { $0.filesDirectory = value }
     }
 
-    /// Abre un fichero del servidor en su propia pestaña, o enfoca la que ya
-    /// lo tiene abierta, y lleva a la sección de sesiones para verlo.
+    /// Opens a server file in its own tab, or focuses the one that already
+    /// has it open, and leads to the sessions section to see it.
     func openFile(path: String, directory: String) {
         activeSection = .work
 
@@ -250,7 +250,7 @@ final class AppModel: ObservableObject {
         return tab(bottomTabID)
     }
 
-    // MARK: - Ciclo de vida
+    // MARK: - Lifecycle
 
     func bootstrap() async {
         guard !hasLoadedWorkspace else { return }
@@ -291,9 +291,10 @@ final class AppModel: ObservableObject {
             connection = .connected
             lastError = nil
         } catch {
-            // El servidor puede haber dejado de pedir contraseña (por ejemplo,
-            // al arrancarlo sin OPENCODE_SERVER_PASSWORD). Si la guardada da 401,
-            // se prueba sin ella y, si funciona, se olvida para este servidor.
+            // The server may have stopped asking for a password (for example,
+            // when started without OPENCODE_SERVER_PASSWORD). If the saved one
+            // gives 401, it is retried without it and, if that works, it is
+            // forgotten for this server.
             if await retryWithoutPasswordIfUnauthorized(error) {
                 return
             }
@@ -306,8 +307,8 @@ final class AppModel: ObservableObject {
         await refreshAll()
     }
 
-    /// Carga modelos, agentes y comandos del servidor. Un fallo aquí no rompe
-    /// la app: los menús del chat se quedan con lo que hubiera.
+    /// Loads the server's models, agents and commands. A failure here does not
+    /// break the app: the chat menus keep whatever they had.
     func loadCatalog() async {
         guard let client, !isCatalogLoading else { return }
 
@@ -353,8 +354,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Guarda la versión y lo que el servidor sabe hacer, que decide cómo se
-    /// abren las terminales.
+    /// Saves the version and what the server can do, which decides how
+    /// terminals are opened.
     private func apply(serverInfo info: JSONValue) {
         serverVersion = info["version"]?.stringValue
         let version = serverVersion
@@ -365,8 +366,8 @@ final class AppModel: ObservableObject {
     }
 
     func apply(settings newSettings: ConnectionSettings, password newPassword: String) async {
-        // Pegar el enlace de conexión en el campo de dirección: se canjea el
-        // código y se guarda solo el servidor, no la ruta con el código.
+        // Pasting the connect link into the address field: the code is
+        // redeemed and only the server is saved, not the path with the code.
         if let pairing = ServerPairing.manual(
             url: newSettings.baseURL,
             username: newSettings.username,
@@ -383,7 +384,7 @@ final class AppModel: ObservableObject {
         password = newPassword
         SettingsStorage.save(newSettings)
 
-        // Sin ningún servidor guardado, el formulario crea el primero.
+        // With no saved server, the form creates the first one.
         guard activeServerID != nil else {
             guard let pairing = ServerPairing.manual(
                 url: newSettings.baseURL,
@@ -421,7 +422,7 @@ final class AppModel: ObservableObject {
         await connect()
     }
 
-    // MARK: - Eventos
+    // MARK: - Events
 
     private static let subscribedEvents = [
         "session.created",
@@ -526,8 +527,8 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// El estado de una sesión dentro de un evento, venga como texto
-    /// (`"idle"`) o dentro de un objeto (`{"type": "idle"}`).
+    /// A session's status inside an event, whether it comes as text
+    /// (`"idle"`) or inside an object (`{"type": "idle"}`).
     private static func statusString(_ value: JSONValue?) -> String? {
         guard let value else { return nil }
         return value.stringValue
@@ -545,9 +546,9 @@ final class AppModel: ObservableObject {
             return
         }
 
-        // El reductor puro se queda con el payload entero: decide la fase del
-        // turno y el paso en curso. Los avisos de abajo solo arrancan o paran
-        // el sondeo del hilo.
+        // The pure reducer keeps the whole payload: it decides the turn's
+        // phase and the step in progress. The notices below only start or
+        // stop the thread's polling.
         chat.apply(event: event)
 
         if event.type == "permission.asked" {
@@ -565,8 +566,8 @@ final class AppModel: ObservableObject {
 
         if event.type == "session.status" {
             let data = event.payload["data"]
-            // El servidor no siempre pone el estado en el mismo sitio: puede
-            // venir como texto, como objeto o colgado de `status`.
+            // The server does not always put the status in the same place: it
+            // can come as text, as an object or hanging from `status`.
             let status = Self.statusString(data?["status"])
                 ?? Self.statusString(data?["type"])
                 ?? Self.statusString(data)
@@ -591,9 +592,9 @@ final class AppModel: ObservableObject {
             return
         }
 
-        // La compactación terminó (o falló): se relee el hilo para enseñar su
-        // resumen, sin dar el turno por terminado, porque el agente puede
-        // seguir con lo que tenía entre manos.
+        // The compaction ended (or failed): the thread is re-read to show its
+        // summary, without declaring the turn finished, because the agent may
+        // carry on with what it had in hand.
         if event.type == "session.compaction.ended" || event.type == "session.compaction.failed" {
             scheduleRefresh(sessionID: sessionID)
             return
@@ -611,9 +612,9 @@ final class AppModel: ObservableObject {
 
     private func finishChatRun(_ chat: ChatSessionModel) {
         Task {
-            // Primero se relee el hilo y después se suelta el turno: así el
-            // paso que se estaba viendo no desaparece mientras llega el
-            // mensaje final del servidor.
+            // The thread is re-read first and the turn released afterwards, so
+            // the step that was being watched does not vanish while the
+            // server's final message arrives.
             await refreshChat(chat.sessionID, countUnread: !isActiveChat(chat.sessionID))
             chat.markIdle()
             if let client {
@@ -650,11 +651,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Sondeo del hilo mientras el turno corre. El flujo de eventos pinta la
-    /// fase y el paso del momento; `/message` sigue siendo la verdad del hilo
-    /// (lo que se lee, se copia y sobrevive a la reconexión), así que se pide
-    /// cada 1,5 s. Antes eran 400 ms por evento y, con un turno que no paraba
-    /// de mandar deltas, no llegaba a refrescar nunca.
+    /// Thread polling while the turn runs. The event stream draws the phase
+    /// and the step of the moment; `/message` is still the thread's truth
+    /// (what is read, copied and survives a reconnection), so it is requested
+    /// every 1.5 s. It used to be 400 ms per event and, with a turn that never
+    /// stopped sending deltas, it never got to refresh.
     private func scheduleRefresh(sessionID: String) {
         guard refreshTasks[sessionID] == nil else { return }
 
@@ -671,9 +672,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Al reconectar se resincronizan **todas** las pestañas de chat abiertas,
-    /// no solo la visible: el flujo se pudo perder mientras estaban en segundo
-    /// plano.
+    /// On reconnect, **all** open chat tabs are resynchronised, not just the
+    /// visible one: the stream may have been lost while they were in the
+    /// background.
     private func resyncChats() async {
         guard let client else { return }
 
@@ -688,7 +689,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - Refrescos
+    // MARK: - Refreshes
 
     func refreshAll() async {
         guard let client else { return }
@@ -783,8 +784,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Sesión del servidor donde viven las terminales persistentes. Se busca
-    /// una creada antes por la app y, si no hay, se crea con `create: true`.
+    /// Server session where the persistent terminals live. One created
+    /// earlier by the app is looked up and, if there is none, it is created
+    /// with `create: true`.
     private func terminalHostSession(
         client: OpenCodeClient,
         directory: String,
@@ -814,8 +816,8 @@ final class AppModel: ObservableObject {
         return session.id
     }
 
-    /// Crea la terminal en el servidor con el endpoint que corresponda: el
-    /// persistente de 2.2 o el clásico de las versiones anteriores.
+    /// Creates the terminal on the server with the matching endpoint: 2.2's
+    /// persistent one or the classic one of earlier versions.
     private func createTerminal(
         client: OpenCodeClient,
         directory: String,
@@ -837,8 +839,8 @@ final class AppModel: ObservableObject {
             do {
                 return try await client.createPTY(directory: directory, title: title)
             } catch {
-                // Un servidor nuevo que no anuncia la capacidad: se prueba la
-                // terminal persistente antes de dar el error por bueno.
+                // A new server that does not announce the capability: the
+                // persistent terminal is tried before accepting the error.
                 if let host = await terminalHostSession(client: client, directory: directory),
                    let info = try? await client.createPersistentPTY(
                        sessionID: host,
@@ -867,7 +869,7 @@ final class AppModel: ObservableObject {
         await chat.load(client: client)
     }
 
-    // MARK: - Pestañas
+    // MARK: - Tabs
 
     func tab(_ id: UUID) -> TabItem? {
         tabs.first { $0.id == id }
@@ -1071,10 +1073,9 @@ final class AppModel: ObservableObject {
         persist()
     }
 
-    /// Renombra una pestaña. Un nombre vacío vuelve al que da el servidor. Si
-    /// es una pestaña de chat, el nombre se manda también al servidor para que
-    /// la lista de sesiones lo enseñe; si el servidor no sabe renombrar, queda
-    /// solo en la pestaña.
+    /// Renames a tab. An empty name goes back to the one the server gives. If
+    /// it is a chat tab, the name is also sent to the server so the session
+    /// list shows it; if the server cannot rename, it stays only in the tab.
     func renameTab(_ id: UUID, to name: String) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
 
@@ -1084,8 +1085,8 @@ final class AppModel: ObservableObject {
 
         guard case .chat(let sessionID) = tabs[index].tab, !trimmed.isEmpty else { return }
 
-        // El encabezado del chat enseña también el nombre elegido, haya o no
-        // un servidor que sepa renombrar sesiones.
+        // The chat header also shows the chosen name, whether or not a server
+        // knows how to rename sessions.
         chats[sessionID]?.title = trimmed
 
         Task {
@@ -1094,8 +1095,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Título visible de un chat: si su pestaña está renombrada a mano, manda el
-    /// nombre del usuario; si no, el que da el servidor.
+    /// A chat's visible title: if its tab was renamed by hand, the user's name
+    /// rules; otherwise, the one the server gives.
     func visibleTitle(for chat: ChatSessionModel) -> String {
         if let item = tabs.first(where: { $0.tab.chatSessionID == chat.sessionID }),
            let custom = item.customTitle, !custom.isEmpty {
@@ -1153,8 +1154,8 @@ final class AppModel: ObservableObject {
         persist()
     }
 
-    /// En semiabierto, la mitad inferior debe mostrar una terminal o un
-    /// navegador si existe alguno; si no, se queda con la pestaña activa.
+    /// In half-open posture, the bottom half should show a terminal or a
+    /// browser if one exists; otherwise it keeps the active tab.
     func chooseBottomCompanionIfNeeded() {
         guard bottomCompanion == nil else { return }
         let candidates = tabs.filter { $0.id != activeTabID }
@@ -1170,7 +1171,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - Crear
+    // MARK: - Create
 
     func newChat() async {
         guard let client else {
@@ -1198,8 +1199,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Carpeta por defecto del servidor (su `cwd`), para cuando la configurada
-    /// no existe allí. El servidor responde 500 si la ubicación no resuelve.
+    /// The server's default folder (its `cwd`), for when the configured one
+    /// does not exist there. The server answers 500 if the location does not
+    /// resolve.
     func serverDirectory(client: OpenCodeClient? = nil) async -> String? {
         if let serverDirectoryCache { return serverDirectoryCache }
 
@@ -1213,7 +1215,7 @@ final class AppModel: ObservableObject {
         return nil
     }
 
-    /// `true` si el servidor puede abrir esa carpeta absoluta.
+    /// `true` if the server can open that absolute folder.
     func directoryExists(_ directory: String, client: OpenCodeClient) async -> Bool {
         if let known = knownDirectories[directory] { return known }
 
@@ -1222,8 +1224,8 @@ final class AppModel: ObservableObject {
         return exists
     }
 
-    /// Directorio que se manda al servidor: el pedido si existe allí; si no, el
-    /// suyo, porque una carpeta inexistente le hace responder 500.
+    /// Directory sent to the server: the requested one if it exists there;
+    /// otherwise its own, because a missing folder makes it answer 500.
     func resolveDirectory(_ requested: String) async -> String {
         let trimmed = requested.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1285,11 +1287,11 @@ final class AppModel: ObservableObject {
         addsTab(item)
     }
 
-    /// Dirección de la web del servidor, donde está su configuración.
+    /// Address of the server's web UI, where its configuration is.
     ///
-    /// Con `tailscale serve` el servidor se publica en HTTPS con el nombre
-    /// MagicDNS (`equipo.tailnet.ts.net`), así que un `http://…ts.net` guardado
-    /// se abre por HTTPS para evitar el 404 del puerto equivocado.
+    /// With `tailscale serve` the server is published over HTTPS under the
+    /// MagicDNS name (`machine.tailnet.ts.net`), so a saved `http://…ts.net`
+    /// is opened over HTTPS to avoid the 404 of the wrong port.
     var serverWebUIAddress: String? {
         guard let base = settings.normalizedBaseURL else { return nil }
 
@@ -1303,7 +1305,7 @@ final class AppModel: ObservableObject {
         return base.absoluteString
     }
 
-    /// Abre la configuración de OpenCode en una pestaña de navegador.
+    /// Opens OpenCode's configuration in a browser tab.
     func openServerWebUI() {
         guard let address = serverWebUIAddress else {
             lastError = "La dirección del servidor no es válida. Revísala en Ajustes."
@@ -1312,8 +1314,8 @@ final class AppModel: ObservableObject {
         newBrowser(rawURL: address)
     }
 
-    /// Reabre las terminales que siguen vivas en el servidor y no están ya en
-    /// una pestaña.
+    /// Reopens the terminals that are still alive on the server and are not
+    /// already in a tab.
     func reopenLiveTerminals() async {
         guard let client else { return }
 
@@ -1330,8 +1332,8 @@ final class AppModel: ObservableObject {
 
         var opened = Set(tabs.compactMap { $0.tab.terminalPtyID })
 
-        // Terminales persistentes (OpenCode 2.2): viven en la sesión que usa
-        // la app para ellas, no en una carpeta concreta.
+        // Persistent terminals (OpenCode 2.2): they live in the session the
+        // app uses for them, not in a specific folder.
         if let host = await terminalHostSession(
             client: client,
             directory: await resolveDirectory(configured),
@@ -1376,13 +1378,13 @@ final class AppModel: ObservableObject {
         return name.isEmpty ? "Terminal" : name
     }
 
-    // MARK: - Acciones de chat
+    // MARK: - Chat actions
 
     func sendPrompt(sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
 
-        // Un comando de barra conocido se ejecuta en el servidor en vez de
-        // enviarse como mensaje al agente.
+        // A known slash command runs on the server instead of being sent as
+        // a message to the agent.
         if let command = matchCommand(in: chat.draft) {
             switch command.name.lowercased() {
             case "compact":
@@ -1402,16 +1404,16 @@ final class AppModel: ObservableObject {
 
         await chat.send(client: client)
 
-        // Aunque el flujo de eventos tarde en anunciar el arranque, el sondeo
-        // del hilo deja ver el proceso del agente desde el primer momento.
+        // Even if the event stream is slow to announce the start, thread
+        // polling lets the agent's process be seen from the first moment.
         if chat.status.isRunning {
             scheduleRefresh(sessionID: sessionID)
         }
     }
 
-    /// Compacta la conversación: `POST /api/session/{id}/compact` con el
-    /// cuerpo `{"delivery": "steer"}`. Lo usan el comando `/compact` y el menú
-    /// de contexto de la cabecera.
+    /// Compacts the conversation: `POST /api/session/{id}/compact` with the
+    /// body `{"delivery": "steer"}`. Used by the `/compact` command and the
+    /// header's context menu.
     func compact(sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
         await chat.compact(client: client)
@@ -1420,8 +1422,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Comandos propios de OpenCode que no publica `/api/command` pero que la
-    /// app puede ejecutar (compact) o resolver (nueva sesión).
+    /// OpenCode commands that `/api/command` does not publish but the app can
+    /// run (compact) or resolve (new session).
     static let builtInCommands: [SlashCommand] = [
         SlashCommand(
             name: "compact",
@@ -1433,7 +1435,7 @@ final class AppModel: ObservableObject {
         )
     ]
 
-    /// Comandos del servidor más los propios, sin duplicados.
+    /// The server's commands plus the app's own, without duplicates.
     var allCommands: [SlashCommand] {
         var seen: Set<String> = []
         let merged = (commands + Self.builtInCommands).filter { command in
@@ -1442,19 +1444,19 @@ final class AppModel: ObservableObject {
         return merged.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Busca el comando que empieza el texto del compositor (`/init …`).
+    /// Finds the command the composer text starts with (`/init …`).
     func matchCommand(in draft: String) -> SlashCommand? {
         SlashCommand.match(draft: draft, commands: allCommands)
     }
 
-    /// Cambia el modelo de la sesión (con su potencia) y lo aplica a los
-    /// siguientes turnos en el servidor.
+    /// Changes the session's model (with its power level) and applies it to
+    /// the next turns on the server.
     func selectModel(_ ref: ModelRef, sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
         await chat.switchModel(ref, client: client)
     }
 
-    /// Cambia el agente de la sesión.
+    /// Changes the session's agent.
     func selectAgent(_ agentID: String, sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
         await chat.switchAgent(agentID, client: client)
@@ -1474,9 +1476,9 @@ final class AppModel: ObservableObject {
         await chat.reply(permission: permission, reply: reply, client: client)
     }
 
-    // MARK: - Sesiones
+    // MARK: - Sessions
 
-    /// Abre una sesión que ya existe en el servidor, o enfoca su pestaña si ya está abierta.
+    /// Opens a session that already exists on the server, or focuses its tab if it is already open.
     func openChat(_ session: ServerSession) {
         if let existing = tabs.first(where: { $0.tab.chatSessionID == session.id }) {
             selectTab(existing.id)
@@ -1492,8 +1494,8 @@ final class AppModel: ObservableObject {
         addsTab(TabItem(tab: .chat(sessionID: session.id)))
     }
 
-    /// Borra una sesión del servidor. Si está abierta en una pestaña, la
-    /// cierra; si falla, deja el motivo en `lastError`.
+    /// Deletes a server session. If it is open in a tab, the tab is closed;
+    /// if it fails, the reason is left in `lastError`.
     @discardableResult
     func deleteSession(_ session: ServerSession) async -> Bool {
         guard let client else {
@@ -1504,10 +1506,10 @@ final class AppModel: ObservableObject {
         do {
             try await client.deleteSession(id: session.id)
         } catch let error as OpenCodeClientError {
-            // Si ya no existía (por ejemplo, borrada desde el ordenador), el
-            // resultado es el que el usuario quería: no es un fallo.
+            // If it no longer existed (for example, deleted from the
+            // computer), the result is what the user wanted: not a failure.
             if case .http(let code, _) = error, code == 404 {
-                // Se sigue adelante: se quita de las pestañas y de la lista.
+                // Carry on: it is removed from the tabs and the list.
             } else {
                 lastError = "No se pudo borrar la sesión: \(error.localizedDescription)"
                 return false
@@ -1524,7 +1526,7 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    /// Recarga un chat desde el servidor (tirar hacia abajo en la pestaña).
+    /// Reloads a chat from the server (pull down in the tab).
     func reloadChat(_ sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
 
@@ -1536,10 +1538,10 @@ final class AppModel: ObservableObject {
         lastError = nil
     }
 
-    // MARK: - Servidores
+    // MARK: - Servers
 
-    /// Pasa a otro servidor: guarda las pestañas del actual, cierra sus
-    /// conexiones y restaura las pestañas del nuevo.
+    /// Switches to another server: saves the current one's tabs, closes its
+    /// connections and restores the new one's tabs.
     func switchServer(to id: UUID) async {
         guard let bookmark = servers.first(where: { $0.id == id }) else { return }
 
@@ -1557,8 +1559,8 @@ final class AppModel: ObservableObject {
         await connect()
     }
 
-    /// Añade un servidor leído de un QR o del formulario, o actualiza el que ya
-    /// existe con la misma dirección y usuario, y se conecta a él.
+    /// Adds a server read from a QR or the form, or updates the one that
+    /// already exists with the same address and user, and connects to it.
     func addServer(_ pairing: ServerPairing) async {
         let id: UUID
 
@@ -1584,14 +1586,15 @@ final class AppModel: ObservableObject {
             id = bookmark.id
         }
 
-        // Un QR sin contraseña no borra la que ya estaba guardada.
+        // A QR without a password does not erase the one already saved.
         if let bookmark = servers.first(where: { $0.id == id }), pairing.hasPassword {
             Keychain.save(pairing.password, account: bookmark.keychainAccount)
         }
 
-        // El enlace /auth/connect/<código> se canjea antes de conectar: deja la
-        // cookie de sesión que después usan HTTP y los WebSocket. El código
-        // caduca en cinco minutos y la dirección base sola devuelve 404.
+        // The /auth/connect/<code> link is redeemed before connecting: it
+        // leaves the session cookie that HTTP and the WebSockets use later.
+        // The code expires in five minutes and the base address alone returns
+        // 404.
         var handshakeError: String?
         if pairing.hasConnectCode {
             do {
@@ -1609,7 +1612,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Olvida un servidor: borra su contraseña y su espacio de trabajo.
+    /// Forgets a server: deletes its password and its workspace.
     func removeServer(_ id: UUID) async {
         guard let bookmark = servers.first(where: { $0.id == id }) else { return }
 
@@ -1633,8 +1636,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Enlace `opencode://pair…` abierto desde la cámara del iPhone o desde
-    /// otra app: se registra el servidor directamente.
+    /// `opencode://pair…` link opened from the iPhone camera or from another
+    /// app: the server is registered directly.
     func handle(url: URL) async {
         guard let pairing = ServerPairing.parse(url.absoluteString) else {
             lastError = "El enlace no es de OpenCode."
@@ -1659,7 +1662,7 @@ final class AppModel: ObservableObject {
         ServerBookmarksStorage.save(servers)
     }
 
-    /// Cierra todo lo que depende del servidor anterior antes de cambiar.
+    /// Closes everything that depends on the previous server before switching.
     private func tearDownRuntime() {
         eventStream?.stop()
         eventStream = nil
@@ -1710,7 +1713,7 @@ final class AppModel: ObservableObject {
         return id
     }
 
-    // MARK: - Persistencia
+    // MARK: - Persistence
 
     private func persist() {
         guard let activeServerID else { return }

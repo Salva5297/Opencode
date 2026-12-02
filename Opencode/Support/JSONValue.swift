@@ -1,7 +1,7 @@
 import Foundation
 
-/// Valores JSON genéricos: permiten leer respuestas y eventos del servidor
-/// sin depender de cada variante del esquema de OpenCode.
+/// Generic JSON values: they read server responses and events without depending
+/// on every variant of OpenCode's schema.
 enum JSONValue: Codable, Hashable {
     case null
     case bool(Bool)
@@ -112,7 +112,7 @@ extension JSONValue {
 }
 
 extension JSONValue {
-    /// Convierte un diccionario de valores literales en JSON para las peticiones.
+    /// Turns a dictionary of literal values into JSON for the requests.
     static func data(from object: [String: Any]) throws -> Data {
         try JSONSerialization.data(withJSONObject: object)
     }

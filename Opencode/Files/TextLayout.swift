@@ -1,9 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// Troceado de un fichero para el visor: líneas mostradas, columna de
-/// números y ancho de la columna. Es lógica pura (sin SwiftUI) para poder
-/// probarla y medirla fuera de la app.
+/// Splitting a file for the viewer: lines shown, number column and column
+/// width. It is pure logic (no SwiftUI) so it can be tested and measured
+/// outside the app.
 enum TextLayout {
     struct Table {
         var lines: [String]
@@ -30,7 +30,7 @@ enum TextLayout {
         )
     }
 
-    /// Números de línea alineados a la derecha dentro de un solo texto.
+    /// Line numbers right-aligned inside a single text.
     static func numberColumn(upTo count: Int) -> String {
         let safe = max(count, 1)
         let width = String(safe).count

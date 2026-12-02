@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Muestra el QR del servidor activo para añadirlo en otro dispositivo.
+/// Shows the active server's QR to add it on another device.
 struct ServerQRSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss

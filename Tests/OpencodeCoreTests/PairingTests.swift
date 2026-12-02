@@ -47,7 +47,7 @@ final class ConnectionSettingsTests: XCTestCase {
     }
 
     func testBaseURLKeepsItsPathPrefix() {
-        // Servidores publicados bajo una ruta (por ejemplo tras un proxy).
+        // Servers published under a path (for example behind a proxy).
         XCTAssertEqual(
             ConnectionSettings(baseURL: "https://mac.ts.net/opencode/").normalizedBaseURL?.absoluteString,
             "https://mac.ts.net/opencode"

@@ -1,8 +1,8 @@
 import XCTest
 @testable import OpencodeCore
 
-/// El Markdown de las respuestas y de la vista previa: un bloque por línea de
-/// significado, sin depender de librerías.
+/// Markdown in answers and in the preview: one block per line of meaning, with
+/// no libraries.
 final class MarkdownBlockTests: XCTestCase {
     func testHeadings() {
         let blocks = MarkdownBlock.parse("# Uno\n\n### Tres\n\n####### Siete")

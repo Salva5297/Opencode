@@ -1,12 +1,12 @@
 import Foundation
 import Security
 
-/// Las contraseñas de los servidores nunca se guardan en claro ni en
-/// UserDefaults: solo en el Llavero del dispositivo, una entrada por servidor.
+/// Server passwords are never stored in plain text or in UserDefaults: only
+/// in the device's Keychain, one entry per server.
 enum Keychain {
     private static let service = "com.salva.Opencode"
 
-    /// Cuenta de la versión anterior, cuando solo había un servidor.
+    /// Account of the previous version, when there was only one server.
     static let legacyAccount = "server-password"
 
     static func save(_ password: String, account: String = Keychain.legacyAccount) {

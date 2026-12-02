@@ -34,13 +34,13 @@ enum TerminalStatus: Equatable {
     }
 }
 
-/// Una terminal del servidor: el PTY vive allí y esta clase mantiene el
-/// WebSocket, el búfer local y el estado que se muestra en la pestaña.
+/// A server terminal: the PTY lives there and this class keeps the WebSocket,
+/// the local buffer and the state shown in the tab.
 ///
-/// OpenCode 2.2 tiene dos implementaciones. La clásica (`POST /api/pty`) está
-/// rota en 2.2 (responde 500), así que la app usa la persistente
-/// (`POST /api/experimental/session/{id}/terminal`), que vive dentro de una
-/// sesión del servidor. El prefijo del identificador dice cuál es cuál.
+/// OpenCode 2.2 has two implementations. The classic one (`POST /api/pty`) is
+/// broken in 2.2 (it answers 500), so the app uses the persistent one
+/// (`POST /api/experimental/session/{id}/terminal`), which lives inside a
+/// server session. The identifier's prefix tells which one it is.
 @MainActor
 final class TerminalSession: ObservableObject {
     let ptyID: String
@@ -51,9 +51,9 @@ final class TerminalSession: ObservableObject {
     @Published var status: TerminalStatus
     @Published var lastError: String?
 
-    /// Teclado propio de la app a la vista.
+    /// The app's own keyboard in view.
     @Published var showsKeyboard = false
-    /// Teclado del sistema a la vista (la terminal tiene el foco).
+    /// System keyboard in view (the terminal has the focus).
     @Published var systemKeyboardVisible = false
 
     private(set) var cursor: Int?
@@ -90,13 +90,13 @@ final class TerminalSession: ObservableObject {
 
     var isPersistent: Bool { backend == .persistent }
 
-    /// `true` si se ve algún teclado en la terminal (el del sistema o el de la
-    /// app).
+    /// `true` if any keyboard is visible in the terminal (the system one or the
+    /// app's).
     var isKeyboardVisible: Bool {
         showsKeyboard || systemKeyboardVisible
     }
 
-    /// Muestra u oculta el teclado de la terminal desde la barra.
+    /// Shows or hides the terminal's keyboard from the bar.
     func toggleKeyboard() {
         if isKeyboardVisible {
             hideKeyboard()
@@ -105,30 +105,30 @@ final class TerminalSession: ObservableObject {
         }
     }
 
-    /// Enseña el teclado propio de la app: no depende del foco de la terminal
-    /// y funciona siempre, también tras cerrar el del sistema.
+    /// Shows the app's own keyboard: it does not depend on the terminal's focus
+    /// and always works, also after closing the system one.
     func showKeyboard() {
         hideSystemKeyboard()
         showsKeyboard = true
     }
 
-    /// Cierra el teclado propio y el del sistema.
+    /// Closes the app's own keyboard and the system one.
     func hideKeyboard() {
         showsKeyboard = false
         systemKeyboardVisible = false
         hideSystemKeyboard()
     }
 
-    /// Fuerza a la terminal a soltar el foco. `endEditing` remata el cierre
-    /// cuando `resignFirstResponder` no basta.
+    /// Forces the terminal to give up the focus. `endEditing` finishes the job
+    /// when `resignFirstResponder` is not enough.
     func hideSystemKeyboard() {
         _ = terminalView?.resignFirstResponder()
         terminalView?.window?.endEditing(true)
         dismissKeyboard()
     }
 
-    /// La misma vista se reutiliza al cambiar de pestaña o de disposición, así
-    /// que el scrollback y el cursor sobreviven.
+    /// The same view is reused when switching tab or layout, so the scrollback
+    /// and the cursor survive.
     @discardableResult
     func makeTerminalView() -> KeyCommandTerminalView {
         if let terminalView { return terminalView }
@@ -138,9 +138,9 @@ final class TerminalSession: ObservableObject {
         view.nativeBackgroundColor = UIColor(red: 0.05, green: 0.06, blue: 0.08, alpha: 1)
         view.nativeForegroundColor = UIColor(red: 0.90, green: 0.91, blue: 0.93, alpha: 1)
         view.caretColor = UIColor(red: 0.99, green: 0.46, blue: 0.35, alpha: 1)
-        // SwiftTerm trae su propio teclado auxiliar (esc, tab, ctrl, flechas…)
-        // encima del del sistema. La app ya tiene su barra con el estilo de la
-        // casa, así que se quita para no apilar dos teclados distintos.
+        // SwiftTerm brings its own accessory keyboard (esc, tab, ctrl, arrows…)
+        // above the system one. The app already has its own bar in this house
+        // style, so it is removed to avoid stacking two different keyboards.
         view.inputAccessoryView = nil
 
         self.terminalView = view
@@ -167,8 +167,8 @@ final class TerminalSession: ObservableObject {
             guard let self else { return }
 
             if self.isPersistent {
-                // El ticket es opcional (la cookie basta), pero el servidor lo
-                // emite y lo acepta: se usa cuando está disponible.
+                // The ticket is optional (the cookie is enough), but the server
+                // issues it and accepts it: it is used when available.
                 let ticket = await client.persistentPTYTicket(id: self.ptyID)
                 guard !self.isClosed else {
                     self.isConnecting = false
@@ -176,9 +176,9 @@ final class TerminalSession: ObservableObject {
                 }
                 self.openSocket(client: client, ticket: ticket)
             } else {
-                // El WebSocket clásico necesita un ticket de un solo uso. Se
-                // pide primero y, si el servidor es antiguo y no tiene la ruta,
-                // se conecta sin él.
+                // The classic WebSocket needs a single-use ticket. It is
+                // requested first and, if the server is old and lacks the
+                // route, the connection is made without it.
                 let ticket = await client.ptyConnectTicket(id: self.ptyID, directory: self.cwd)
                 guard !self.isClosed else {
                     self.isConnecting = false
@@ -294,8 +294,8 @@ final class TerminalSession: ObservableObject {
         }
     }
 
-    /// Alimenta SwiftTerm con texto válido y guarda el final incompleto de un
-    /// carácter UTF-8 para el trozo siguiente.
+    /// Feeds SwiftTerm with valid text and keeps the incomplete end of a UTF-8
+    /// character for the next chunk.
     private func feed(_ data: Data, into view: KeyCommandTerminalView) {
         carriedBytes.append(data)
         drainIntoView()
@@ -310,7 +310,7 @@ final class TerminalSession: ObservableObject {
             return
         }
 
-        // Quita hasta 3 bytes finales que forman un carácter incompleto.
+        // Drops up to 3 trailing bytes that form an incomplete character.
         var cut = min(3, carriedBytes.count)
         while cut > 0 {
             let head = carriedBytes.prefix(carriedBytes.count - cut)
@@ -322,7 +322,7 @@ final class TerminalSession: ObservableObject {
             cut -= 1
         }
 
-        // Secuencia inválida: se descarta un byte y se reintenta.
+        // Invalid sequence: one byte is dropped and it is tried again.
         carriedBytes = Data(carriedBytes.dropFirst())
         drainIntoView()
     }
@@ -341,8 +341,8 @@ final class TerminalSession: ObservableObject {
         guard !isClosed else { return }
         if case .exited = status { return }
 
-        // Antes de reconectar, pregunta al servidor si el PTY sigue vivo: si
-        // terminó, la pestaña muestra su código de salida en vez de reintentar.
+        // Before reconnecting, it asks the server whether the PTY is still
+        // alive: if it ended, the tab shows its exit code instead of retrying.
         Task { [weak self] in
             guard let self, let client = self.client else { return }
 
@@ -355,8 +355,8 @@ final class TerminalSession: ObservableObject {
                         self.status = .exited(info.exitCode)
                     }
                 } catch let error as OpenCodeClientError {
-                    // El servidor borra el PTY persistente al terminar: un 404
-                    // significa que el proceso salió, no que haya red caída.
+                    // The server deletes the persistent PTY when it ends: a 404
+                    // means the process exited, not that the network is down.
                     if case .http(let code, _) = error, code == 404 || code == 400 {
                         self.status = .exited(nil)
                     } else {
@@ -384,7 +384,7 @@ final class TerminalSession: ObservableObject {
         }
     }
 
-    /// Vuelve a conectar a mano, con un presupuesto nuevo de reintentos.
+    /// Reconnects by hand, with a fresh retry budget.
     func reconnect(client: OpenCodeClient) {
         reconnectAttempt = 0
         lastError = nil
@@ -398,8 +398,8 @@ final class TerminalSession: ObservableObject {
         reconnectTask?.cancel()
         reconnectAttempt += 1
 
-        // Tras varios intentos se deja de reintentar y se muestra el motivo:
-        // un bucle infinito de conexiones no arregla nada y oculta el error.
+        // After several attempts it stops retrying and shows the reason: an
+        // endless loop of connections fixes nothing and hides the error.
         guard reconnectAttempt <= 6 else {
             status = .disconnected(lastError ?? "No se pudo conectar con la terminal.")
             return

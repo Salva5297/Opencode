@@ -1,6 +1,6 @@
 import Foundation
 
-/// Una pestaña de la app: un chat de agente, una terminal del servidor o un navegador.
+/// A tab of the app: an agent chat, a server terminal or a browser.
 enum Tab: Hashable {
     case chat(sessionID: String)
     case terminal(ptyID: String, cwd: String)
@@ -135,14 +135,14 @@ extension Tab: Codable {
     }
 }
 
-/// Pestaña con identidad estable: la vista y la persistencia usan `id`, el
-/// contenido del servidor vive en `tab`.
+/// Tab with a stable identity: the view and persistence use `id`, the
+/// server content lives in `tab`.
 struct TabItem: Identifiable, Hashable, Codable {
     let id: UUID
     var tab: Tab
     var titleOverride: String?
-    /// Nombre que puso el usuario con «Renombrar»; manda sobre el del servidor
-    /// y sobre el que la app cachea en `titleOverride`.
+    /// Name the user set with "Rename"; it wins over the server's and over the
+    /// one the app caches in `titleOverride`.
     var customTitle: String?
 
     init(

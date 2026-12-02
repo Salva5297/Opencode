@@ -3,8 +3,8 @@ import CoreImage
 import SwiftUI
 import UIKit
 
-/// Cámara de la hoja de emparejamiento: solo lee códigos QR y entrega el texto
-/// una vez cada pocos segundos para no encadenar reintentos con el mismo QR.
+/// Camera of the pairing sheet: it only reads QR codes and hands over the text
+/// once every few seconds so the same QR does not queue retries.
 @MainActor
 final class QRScanner: NSObject, ObservableObject {
     @Published private(set) var isRunning = false
@@ -162,8 +162,8 @@ struct QRCameraPreview: UIViewRepresentable {
     }
 }
 
-/// Lee un QR de una foto: sirve para el QR que se tiene en una captura de
-/// pantalla o en la pantalla del ordenador.
+/// Reads a QR from a photo: useful for the QR you have in a screenshot or on
+/// the computer's screen.
 enum QRPhotoDecoder {
     static func decode(_ data: Data) -> String? {
         guard let image = UIImage(data: data), let cgImage = image.cgImage else { return nil }
@@ -179,7 +179,7 @@ enum QRPhotoDecoder {
     }
 }
 
-/// Genera el QR del servidor activo para emparejar otro dispositivo.
+/// Builds the active server's QR to pair another device.
 enum QRCode {
     static func image(for text: String, scale: CGFloat = 8) -> UIImage? {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }

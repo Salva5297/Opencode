@@ -1,7 +1,7 @@
 import Foundation
 
-/// Estado de una pestaña de chat. El hilo real vive en el servidor; aquí solo
-/// se guarda lo que la pestaña muestra y su progreso.
+/// State of a chat tab. The real thread lives on the server; only what the tab
+/// shows and its progress are kept here.
 @MainActor
 final class ChatSessionModel: ObservableObject {
     let sessionID: String
@@ -16,32 +16,34 @@ final class ChatSessionModel: ObservableObject {
     @Published var lastError: String?
     @Published var loaded = false
 
-    /// Tokens que ocupa el contexto de la conversación. El tope lo pone el
-    /// modelo elegido y lo pone la vista, con el catálogo del servidor.
+    /// Tokens the conversation's context occupies. The limit comes from the
+    /// chosen model and is set by the view, from the server catalogue.
     @Published var contextUsed: Int?
 
-    /// Compactación pedida desde la app y todavía sin terminar. Mientras dura
-    /// la sesión sigue ejecutando, aunque el último mensaje del hilo sea el de
-    /// antes: así el hilo se sigue sondeando y se ve el resumen en marcha.
+    /// Compaction asked for from the app and not finished yet. While it lasts
+    /// the session keeps running even if the thread's last message is the
+    /// previous one: so the thread keeps being polled and the summary in
+    /// progress is seen.
     @Published var isCompacting = false
-    /// Compactación que ya estaba en el hilo al pedir la nueva. La nueva se
-    /// reconoce porque trae otro id.
+    /// Compaction that was already in the thread when the new one was asked
+    /// for. The new one is recognised by carrying another id.
     private var compactionBaseline: String?
 
-    /// Agente y modelo que la sesión usa en el servidor. Se leen del propio
-    /// servidor y se cambian con `POST /api/session/{id}/agent|model`.
+    /// Agent and model the session uses on the server. They are read from the
+    /// server itself and changed with `POST /api/session/{id}/agent|model`.
     @Published var agentID: String?
     @Published var model: ModelRef?
     @Published var isSwitching = false
 
-    /// Lo que el agente está haciendo ahora mismo, reducido de los eventos del
-    /// servidor. Es la barra de actividad y lo que dice la pestaña.
+    /// What the agent is doing right now, reduced from the server events. It
+    /// is the activity bar and what the tab says.
     @Published private(set) var activity = AgentActivity()
-    /// Los pasos que están llegando por el flujo y que el hilo todavía no trae.
+    /// The steps arriving through the stream that the thread does not carry
+    /// yet.
     @Published private(set) var liveParts: [LivePart] = []
 
-    /// Estado autoritativo del turno. Se publica copiado, como mucho cada 50 ms,
-    /// para que un token no invalide la vista ni una vez.
+    /// Authoritative state of the turn. It is published as a copy, at most
+    /// every 50 ms, so a token does not invalidate the view even once.
     private var activityState = AgentActivity()
     private var partsState: [LivePart] = []
     private var flushTask: Task<Void, Never>?
@@ -53,8 +55,8 @@ final class ChatSessionModel: ObservableObject {
         self.title = title ?? "Sesión"
     }
 
-    /// El hilo con los pasos del flujo encima. `messages` sigue siendo la
-    /// verdad del servidor; esto solo rellena lo que aún no ha llegado.
+    /// The thread with the stream's steps on top. `messages` is still the
+    /// server's truth; this only fills in what has not arrived yet.
     var transcript: [ChatMessage] {
         ChatOverlay.merge(
             messages,
@@ -64,14 +66,14 @@ final class ChatSessionModel: ObservableObject {
         )
     }
 
-    /// Un evento del servidor: se reduce al estado del turno. Los duplicados y
-    /// los que llegan tarde los descarta el propio reductor.
+    /// A server event: reduced into the turn's state. Duplicates and late ones
+    /// are discarded by the reducer itself.
     func apply(event: ServerEvent) {
         AgentActivityReducer.apply(event, to: &activityState, parts: &partsState)
         schedulePublish()
     }
 
-    /// Publica lo que el reductor ha juntado, sin una actualización por token.
+    /// Publishes what the reducer has gathered, without an update per token.
     private func schedulePublish() {
         guard flushTask == nil else { return }
 
@@ -88,7 +90,7 @@ final class ChatSessionModel: ObservableObject {
         if liveParts != partsState { liveParts = partsState }
     }
 
-    /// Suelta los pasos del flujo: manda el hilo.
+    /// Drops the stream's steps: the thread rules.
     func clearLive() {
         flushTask?.cancel()
         flushTask = nil
@@ -112,9 +114,9 @@ final class ChatSessionModel: ObservableObject {
         }
     }
 
-    /// El hilo ya cerró el mensaje del turno: el flujo sobra y se tira. Se
-    /// compara con el id del mensaje en curso para no soltar el turno nuevo
-    /// porque el anterior esté cerrado.
+    /// The thread already closed the turn's message: the stream is superfluous
+    /// and is dropped. It is compared with the current message's id so the new
+    /// turn is not released just because the previous one is closed.
     private func reconcileLive() {
         guard !partsState.isEmpty, let messageID = activityState.messageID else { return }
         if messages.contains(where: { $0.id == messageID && $0.isFinished }) {
@@ -122,16 +124,16 @@ final class ChatSessionModel: ObservableObject {
         }
     }
 
-    /// El hilo manda sobre el estado: si el agente ya cerró su mensaje y no
-    /// queda ningún paso trabajando, la sesión no está ejecutando aunque el
-    /// aviso de fin no haya llegado o se haya perdido.
+    /// The thread rules over the status: if the agent already closed its
+    /// message and no step is working, the session is not running even if the
+    /// end notice never arrived or was lost.
     func reconcileStatus() {
         guard status.isRunning, !isCompacting, ChatRunState.isFinished(messages) else { return }
         markIdle()
     }
 
-    /// Deja de esperar la compactación pedida cuando la nueva ya está en el
-    /// hilo y ha terminado (o ha fallado y lo dice).
+    /// Stops waiting for the requested compaction once the new one is in the
+    /// thread and has finished (or failed and says so).
     private func settleCompaction() {
         guard isCompacting else { return }
         guard let compaction = messages.last(where: { $0.compaction != nil }) else { return }
@@ -160,7 +162,7 @@ final class ChatSessionModel: ObservableObject {
         await refreshPermissions(client: client)
     }
 
-    /// Cambia el modelo y su potencia (variante) en el servidor.
+    /// Changes the model and its power level (variant) on the server.
     func switchModel(_ ref: ModelRef, client: OpenCodeClient) async {
         isSwitching = true
         lastError = nil
@@ -173,7 +175,7 @@ final class ChatSessionModel: ObservableObject {
         isSwitching = false
     }
 
-    /// Cambia el agente en el servidor.
+    /// Changes the agent on the server.
     func switchAgent(_ id: String, client: OpenCodeClient) async {
         isSwitching = true
         lastError = nil
@@ -186,8 +188,8 @@ final class ChatSessionModel: ObservableObject {
         isSwitching = false
     }
 
-    /// Ejecuta un comando de barra del servidor (`/init`, `/compact`, los del
-    /// proyecto…). El texto va entero, con sus argumentos.
+    /// Runs a server slash command (`/init`, `/compact`, the project's own…).
+    /// The text goes whole, with its arguments.
     func run(command: SlashCommand, client: OpenCodeClient) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSending else { return }
@@ -217,9 +219,10 @@ final class ChatSessionModel: ObservableObject {
             try await client.sendPrompt(sessionID: sessionID, text: text)
             draft = ""
             await refresh(client: client)
-            // El turno acaba de empezar: el servidor puede tardar en publicar
-            // el mensaje del agente, así que se marca en marcha al leer el
-            // hilo, no antes (así la lectura no lo deja en «ready»).
+            // The turn has just started: the server may take a while to
+            // publish the agent's message, so the tab is marked as running
+            // when the thread is read, not before (so reading it does not
+            // leave it at "ready").
             status = .running
             markTurnStarted()
         } catch {
@@ -229,9 +232,9 @@ final class ChatSessionModel: ObservableObject {
         isSending = false
     }
 
-    /// Compacta la conversación (`/compact`). El servidor encola el resumen y
-    /// lo ejecuta él: la pestaña se pone en marcha para enseñar el proceso y,
-    /// en cuanto el resumen aparece en el hilo, deja de esperar.
+    /// Compacts the conversation (`/compact`). The server queues the summary
+    /// and runs it itself: the tab goes into running to show the process and,
+    /// as soon as the summary appears in the thread, stops waiting.
     func compact(client: OpenCodeClient) async {
         guard !isSending else { return }
 
@@ -297,8 +300,8 @@ final class ChatSessionModel: ObservableObject {
         lastError = nil
     }
 
-    /// El turno arranca en la app antes de que el servidor lo anuncie: la barra
-    /// dice «Preparando» desde el primer instante, sin hueco vacío.
+    /// The turn starts in the app before the server announces it: the bar says
+    /// "Preparing" from the first instant, with no empty gap.
     func markTurnStarted() {
         guard !activityState.isActive else { return }
 
@@ -317,8 +320,8 @@ final class ChatSessionModel: ObservableObject {
         if permissions.isEmpty {
             status = .idle
         }
-        // El turno terminó: si la compactación no llegó a verse, se deja de
-        // esperar para que no quede el símbolo de carga para siempre.
+        // The turn ended: if the compaction was never seen, stop waiting for
+        // it so the loading symbol does not stay forever.
         isCompacting = false
         compactionBaseline = nil
         clearLive()

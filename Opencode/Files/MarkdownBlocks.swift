@@ -1,9 +1,9 @@
 import Foundation
 
-/// Markdown en bloques, sin SwiftUI: lo interpretan la vista previa de un
-/// fichero y la respuesta del agente en el chat. Cubre lo habitual de un README
-/// (títulos, párrafos, listas, citas y bloques de código); el texto en línea lo
-/// interpreta después `AttributedString`.
+/// Markdown in blocks, without SwiftUI: both the file preview and the agent's
+/// answer in the chat interpret it. It covers the usual parts of a README
+/// (headings, paragraphs, lists, quotes and code blocks); the inline text is
+/// interpreted afterwards by `AttributedString`.
 enum MarkdownBlock: Equatable {
     case heading(Int, String)
     case paragraph(String)
@@ -107,7 +107,7 @@ enum MarkdownBlock: Equatable {
         return .heading(hashes.count, title)
     }
 
-    /// Listas ordenadas: `1. texto`.
+    /// Ordered lists: `1. text`.
     private static func numbered(from line: String) -> MarkdownBlock? {
         var indent = 0
         var index = line.startIndex

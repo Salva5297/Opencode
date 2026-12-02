@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// Secciones de la app. Viven en una `TabView` nativa: en el iPhone Duo el
-/// sistema coloca esa barra en el rail vertical de la derecha, debajo de la
-/// hora, el Wi-Fi, la cobertura y la batería. Las acciones de cada sección se
-/// declaran con `.toolbar`, así que también suben al rail; el chrome propio
-/// (la tira de pestañas de sesiones) nunca se mueve.
+/// The app's sections. They live in a native `TabView`: on the iPhone Duo the
+/// system places that bar in the vertical rail on the right, below the time,
+/// Wi-Fi, signal and battery. Each section's actions are declared with
+/// `.toolbar`, so they go up to the rail too; the custom chrome (the chat tab
+/// strip) never moves.
 enum RootSection: Hashable {
     case work
     case files
@@ -59,9 +59,9 @@ struct RootView: View {
                 }
             }
         }
-        // Un toque en cualquier sitio que no reciba teclado (ni un campo de
-        // texto ni la terminal) cierra el teclado. Vive aquí, en la raíz, para
-        // que esté instalado siempre, también sobre la barra de navegación.
+        // A tap anywhere that does not receive the keyboard (neither a text
+        // field nor the terminal) dismisses it. It lives here, at the root, so
+        // it is always installed, also over the navigation bar.
         .tapOutsideDismissesKeyboard()
         .onChange(of: scenePhase) { _, phase in
             model.handleScenePhase(phase)
@@ -94,8 +94,8 @@ struct RootView: View {
         .preferredColorScheme(.dark)
     }
 
-    /// Columna principal: la barra de navegación del sistema lleva el título y
-    /// las acciones; debajo van la tira de pestañas de sesiones y el contenido.
+    /// Main column: the system navigation bar carries the title and the
+    /// actions; below it go the sessions tab strip and the content.
     @ViewBuilder
     private func sessionSection(mode: LayoutMode, size: CGSize) -> some View {
         NavigationStack {
@@ -121,10 +121,10 @@ struct RootView: View {
             .navigationTitle("opencode")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // La barra vertical del Duo coloca estos items bajo los
-                // indicadores de estado. Todos van en el grupo principal y
-                // llevan símbolo y título: el sistema usa el símbolo en el
-                // rail y el título en los menús de desbordamiento.
+                // The Duo's vertical bar places these items below the status
+                // indicators. They all go in the main group and carry a symbol
+                // and a title: the system uses the symbol in the rail and the
+                // title in the overflow menus.
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     serverMenu
 
@@ -246,8 +246,8 @@ struct RootView: View {
         .background(OCTheme.canvas)
     }
 
-    /// Aviso de conexión sobre el contenido: lo último que falló, o el estado
-    /// del servidor. Se puede reintentar o descartar sin abrir Ajustes.
+    /// Connection notice over the content: the last thing that failed, or the
+    /// server status. It can be retried or dismissed without opening Settings.
     private var statusIssue: String? {
         if let error = model.lastError {
             return error
@@ -291,11 +291,11 @@ struct RootView: View {
         .overlay(alignment: .bottom) { OCDivider() }
     }
 
-    // MARK: - Menús de la barra superior
+    // MARK: - Top bar menus
 
-    /// Nombre del servidor activo y estado de la conexión. Un toque permite
-    /// cambiar de servidor o añadir otro con QR. Al ser un `Label` (símbolo y
-    /// texto), en el rail vertical queda solo el símbolo.
+    /// Active server name and connection status. A tap allows switching server
+    /// or adding another one with a QR. Being a `Label` (symbol and text), only
+    /// the symbol is left in the vertical rail.
     private var serverMenu: some View {
         Menu {
             ForEach(model.servers) { server in
@@ -366,7 +366,7 @@ struct RootView: View {
         }
     }
 
-    // MARK: - Pantalla sin pestañas
+    // MARK: - Screen without tabs
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -385,7 +385,7 @@ struct RootView: View {
         .background(OCTheme.canvas)
     }
 
-    /// Primer uso: no hay servidor guardado, así que lo primero es emparejarlo.
+    /// First use: there is no saved server, so the first thing is to pair one.
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Conecta tu OpenCode")
@@ -436,7 +436,7 @@ struct RootView: View {
         }
     }
 
-    /// Servidor listo y sin pestañas abiertas: punto de partida para trabajar.
+    /// Server ready and no tabs open: a starting point to work.
     private var readyState: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.t("Sin pestañas", "No tabs"))
@@ -598,9 +598,9 @@ private struct NewBrowserSheet: View {
         }
     }
 
-    /// Dirección del servidor dentro de la tailnet, para copiarla o pegarla sin
-    /// escribirla a mano. Solo aparece si el servidor se alcanza por Tailscale y
-    /// la VPN está activa en este dispositivo.
+    /// The server's address inside the tailnet, to copy or paste it without
+    /// typing it by hand. It only appears if the server is reachable over
+    /// Tailscale and the VPN is on for this device.
     private var tailscaleAddress: String? {
         guard tailscale.connected,
               let address = model.serverWebUIAddress,
@@ -673,15 +673,14 @@ private struct ShortcutLayer: View {
 }
 
 extension View {
-    /// En el iPhone Duo la barra de pestañas del sistema vive en el rail
-    /// vertical, debajo de los indicadores de estado, junto a los items de la
-    /// barra de navegación. `defaultTabBarPlacement(.sidebar)` pide esa
-    /// colocación; en el iPhone normal no hay sidebar y se queda la barra
-    /// inferior de siempre.
+    /// On the iPhone Duo the system tab bar lives in the vertical rail, below
+    /// the status indicators, next to the navigation bar items.
+    /// `defaultTabBarPlacement(.sidebar)` asks for that placement; on a regular
+    /// iPhone there is no sidebar and the usual bottom bar stays.
     ///
-    /// Es también la razón de usar la `TabView` nativa en lugar de una barra
-    /// propia: el sistema solo mueve al rail las barras de contenedores
-    /// nativos, nunca el chrome hecho a mano.
+    /// It is also the reason for using the native `TabView` instead of a custom
+    /// bar: the system only moves native container bars into the rail, never
+    /// handmade chrome.
     @ViewBuilder
     func duoSidebarTabBar() -> some View {
         if #available(iOS 27.0, *) {

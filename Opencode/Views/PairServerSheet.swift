@@ -3,9 +3,9 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Añade un servidor de OpenCode: apuntando la cámara a su QR, pegando el
-/// enlace, leyendo una foto o escribiendo los datos. Antes de guardar muestra
-/// lo que ha entendido para que el usuario lo confirme.
+/// Adds an OpenCode server: pointing the camera at its QR, pasting the link,
+/// reading a photo or typing the details. Before saving, it shows what it has
+/// understood so the user can confirm it.
 struct PairServerSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -113,7 +113,7 @@ struct PairServerSheet: View {
         }
     }
 
-    // MARK: - Partes de la hoja
+    // MARK: - Parts of the sheet
 
     private var modePicker: some View {
         Picker("Modo", selection: $mode) {
@@ -288,7 +288,7 @@ struct PairServerSheet: View {
             .padding(18)
     }
 
-    // MARK: - Acciones
+    // MARK: - Actions
 
     private func startCamera() async {
         var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized

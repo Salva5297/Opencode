@@ -1,8 +1,8 @@
 import SwiftUI
 import WebKit
 
-/// El navegador de la app: WKWebView nativo, sin proxy y sin credenciales
-/// inyectadas. Solo carga http/https alcanzables desde el iPhone.
+/// The app's browser: a native WKWebView, with no proxy and no injected
+/// credentials. It only loads http/https reachable from the iPhone.
 @MainActor
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate {
     @Published var currentURL: String

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// Resaltado de sintaxis del visor de ficheros. Devuelve el texto troceado en
-/// líneas ya con sus colores, para que la vista pinte solo las visibles y un
-/// fichero grande no se convierta en un `Text` enorme que bloquea la interfaz.
+/// Syntax highlighting for the file viewer. It returns the text split into
+/// lines already coloured, so the view draws only the visible ones and a big
+/// file does not turn into a huge `Text` that blocks the interface.
 ///
-/// Reconoce comentarios, cadenas, números, palabras clave y tipos en las
-/// extensiones habituales; Markdown tiene su propio resaltado (títulos, código,
-/// listas y enlaces).
+/// It recognises comments, strings, numbers, keywords and types in the usual
+/// extensions; Markdown has its own highlighting (headings, code, lists and
+/// links).
 enum SyntaxHighlighter {
     struct Language {
         var keywords: Set<String> = []
@@ -15,7 +15,7 @@ enum SyntaxHighlighter {
         var stringDelimiters: Set<Character> = ["\"", "'"]
     }
 
-    /// Una línea lista para pintar: su texto con colores y el texto plano.
+    /// A line ready to draw: its coloured text and the plain text.
     struct HighlightedLine: Identifiable, Hashable {
         let id: Int
         let attributed: AttributedString
@@ -28,7 +28,7 @@ enum SyntaxHighlighter {
         ["md", "markdown", "mdx"].contains((path as NSString).pathExtension.lowercased())
     }
 
-    /// Texto de un fichero troceado en líneas con resaltado.
+    /// A file's text split into highlighted lines.
     static func lines(_ text: String, path: String) -> [HighlightedLine] {
         if isMarkdown(path) {
             return markdownLines(text)
@@ -36,7 +36,7 @@ enum SyntaxHighlighter {
         return codeLines(text, language: language(for: path))
     }
 
-    // MARK: - Código
+    // MARK: - Code
 
     private static func codeLines(_ text: String, language: Language) -> [HighlightedLine] {
         let builder = LineBuilder()
@@ -110,7 +110,7 @@ enum SyntaxHighlighter {
                         closed = true
                         break
                     } else if current == "\n", character != "`" {
-                        // Las cadenas normales no cruzan líneas.
+                        // Normal strings do not cross lines.
                         break
                     }
 
@@ -230,7 +230,7 @@ enum SyntaxHighlighter {
         return line.dropFirst(digits.count).hasPrefix(". ")
     }
 
-    /// Resalta `código`, **negrita** y [enlaces] de una línea de Markdown.
+    /// Highlights `code`, **bold** and [links] on one Markdown line.
     private static func inlineMarkdown(_ line: String, into builder: LineBuilder) {
         let characters = Array(line)
         var plain = ""
@@ -291,12 +291,12 @@ enum SyntaxHighlighter {
         flush()
     }
 
-    // MARK: - Constructor de líneas
+    // MARK: - Line builder
 
     private final class LineBuilder {
         private var segments: [[(text: String, color: Color)]] = [[]]
 
-        /// Añade un trozo con su color; los saltos de línea abren línea nueva.
+        /// Adds a chunk with its colour; line breaks open a new line.
         func add(_ text: String, color: Color) {
             guard !text.isEmpty else { return }
             let parts = text.components(separatedBy: "\n")
@@ -334,7 +334,7 @@ enum SyntaxHighlighter {
         }
     }
 
-    // MARK: - Lenguajes
+    // MARK: - Languages
 
     private static func language(for path: String) -> Language {
         let ext = (path as NSString).pathExtension.lowercased()

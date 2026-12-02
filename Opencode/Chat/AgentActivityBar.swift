@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Barra fija del turno en curso: la fase, la acción de ahora mismo, el tiempo
-/// y el botón de parar. Está siempre a la vista mientras el agente trabaja,
-/// aunque el usuario esté leyendo más arriba en el hilo.
+/// Fixed bar for the turn in progress: the phase, the action right now, the
+/// time and the stop button. It stays in view while the agent works, even if
+/// the user is reading further up the thread.
 struct AgentActivityBar: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var chat: ChatSessionModel
 
     var onStop: () -> Void
-    /// Lleva el hilo al paso que se está viendo.
+    /// Brings the thread to the step being shown.
     var onFocus: (() -> Void)?
 
     private var activity: AgentActivity { chat.activity }
@@ -80,8 +80,8 @@ struct AgentActivityBar: View {
         .accessibilityHint(app.t("Lleva al paso en curso.", "Scrolls to the current step."))
     }
 
-    /// La acción de ahora: el comando, la ruta, el patrón o el error, con el
-    /// avance de la herramienta si lo publica.
+    /// The action right now: the command, the path, the pattern or the error,
+    /// with the tool's progress if it publishes one.
     private var detail: String {
         let pieces = [activity.detail, activity.progress].compactMap { value -> String? in
             guard let value, !value.isEmpty else { return nil }
@@ -121,8 +121,8 @@ struct AgentActivityBar: View {
         }
     }
 
-    /// El tiempo corre solo (`Text(timerInterval:)`), sin un tick por segundo
-    /// que invalide la vista. Un reintento enseña la cuenta atrás.
+    /// The time runs on its own (`Text(timerInterval:)`), with no per-second
+    /// tick invalidating the view. A retry shows the countdown.
     @ViewBuilder
     private var elapsed: some View {
         if case let .retrying(_, at, _) = activity.phase {
@@ -146,8 +146,8 @@ struct AgentActivityBar: View {
         }
     }
 
-    /// El vigilante: si el servidor lleva callado, se dice en vez de fingir que
-    /// el agente trabaja.
+    /// The watchdog: if the server has gone quiet, it says so instead of
+    /// pretending the agent is working.
     private var staleLabel: some View {
         TimelineView(.periodic(from: Date(), by: 5)) { context in
             if let last = activity.lastEventAt,

@@ -1,17 +1,17 @@
 import Foundation
 
-/// Un servidor OpenCode v2 descrito por un código QR o por el formulario
-/// manual. El QR puede ser la propia dirección, un enlace
-/// `opencode://pair?url=…` o un objeto JSON con la dirección y la contraseña;
-/// también se acepta el texto que imprime `opencode serve` al arrancar.
+/// An OpenCode v2 server described by a QR code or by the manual form.
+/// The QR can be the address itself, an `opencode://pair?url=…` link or a
+/// JSON object with the address and the password; the text `opencode serve`
+/// prints on startup is also accepted.
 struct ServerPairing: Equatable {
     var baseURL: String
     var username: String
     var password: String
     var directory: String
     var name: String
-    /// Enlace completo `/auth/connect/<código>` cuando el QR es el de conexión
-    /// de OpenCode. El código dura cinco minutos y se canjea al añadirlo.
+    /// Full `/auth/connect/<code>` link when the QR is OpenCode's connect one.
+    /// The code lasts five minutes and is redeemed when it is added.
     var connectURL: String
 
     init(
@@ -38,7 +38,7 @@ struct ServerPairing: Equatable {
         )
     }
 
-    /// `host:puerto`, sin esquema, para listas y avisos.
+    /// `host:port`, without scheme, for lists and notices.
     var displayHost: String {
         guard let url = URL(string: baseURL), let host = url.host, !host.isEmpty else {
             return baseURL
@@ -58,13 +58,13 @@ struct ServerPairing: Equatable {
         !password.isEmpty
     }
 
-    /// El QR es el enlace de conexión de OpenCode, con su código.
+    /// The QR is OpenCode's connect link, with its code.
     var hasConnectCode: Bool {
         !connectURL.isEmpty
     }
 
-    /// Enlace para compartir este servidor con otro dispositivo: se puede
-    /// convertir en QR con la cámara o pegar en la hoja de emparejamiento.
+    /// Link to share this server with another device: it can be turned
+    /// into a QR with the camera or pasted into the pairing sheet.
     var encoded: String {
         var components = URLComponents()
         components.scheme = "opencode"
@@ -83,24 +83,24 @@ struct ServerPairing: Equatable {
         if !name.isEmpty {
             items.append(URLQueryItem(name: "name", value: name))
         }
-        // El enlace de conexión es de un solo uso: no se comparte en el QR.
+        // The connect link is single-use: it is not shared in the QR.
         components.queryItems = items
 
         return components.url?.absoluteString ?? baseURL
     }
 }
 
-// MARK: - Lectura del código
+// MARK: - Reading the code
 
 extension ServerPairing {
-    /// Acepta un QR de OpenCode en cualquiera de sus formas habituales. Devuelve
-    /// `nil` cuando el texto no contiene una dirección utilizable.
+    /// Accepts an OpenCode QR in any of its usual forms. Returns `nil` when
+    /// the text contains no usable address.
     static func parse(_ raw: String) -> ServerPairing? {
         let text = cleaned(raw)
         guard !text.isEmpty else { return nil }
 
-        // El enlace de conexión de OpenCode lleva el código: hay que conservarlo
-        // entero. La dirección base sola responde 404.
+        // OpenCode's connect link carries the code: it must be kept whole.
+        // The base address alone answers 404.
         if let connect = connectTarget(in: text) {
             return ServerPairing(
                 baseURL: connect.base,
@@ -109,8 +109,8 @@ extension ServerPairing {
             )
         }
 
-        // Un enlace de conexión sin el código no se puede canjear: mejor
-        // rechazarlo que guardar la dirección base y recibir un 404.
+        // A connect link without the code cannot be redeemed: better to
+        // reject it than to save the base address and get a 404.
         if isCodeLessConnectLink(text) {
             return nil
         }
@@ -126,7 +126,7 @@ extension ServerPairing {
         return parseAddress(text)
     }
 
-    /// Construye un emparejamiento desde el formulario manual.
+    /// Builds a pairing from the manual form.
     static func manual(
         url: String,
         username: String,
@@ -134,8 +134,8 @@ extension ServerPairing {
         directory: String,
         name: String = ""
     ) -> ServerPairing? {
-        // Pegar el enlace de conexión completo en el campo de dirección también
-        // vale: se conserva el código y se usa su host como servidor.
+        // Pasting the full connect link into the address field also works:
+        // the code is kept and its host is used as the server.
         if let connect = connectTarget(in: url) {
             let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
             return ServerPairing(
@@ -164,13 +164,13 @@ extension ServerPairing {
         )
     }
 
-    /// Dirección normalizada: esquema http/https, host obligatorio, sin barra
-    /// final ni parámetros de consulta.
+    /// Normalized address: http/https scheme, mandatory host, no trailing
+    /// slash and no query parameters.
     static func normalizedBaseURL(_ raw: String) -> String? {
         var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, !value.contains(" ") else { return nil }
 
-        // Un QR con `ftp://…` no es un servidor de OpenCode.
+        // A QR with `ftp://…` is not an OpenCode server.
         if let scheme = AddressText.schemePrefix(value), !AddressText.isWebScheme(scheme) {
             return nil
         }
@@ -201,7 +201,7 @@ extension ServerPairing {
         return components.string
     }
 
-    // MARK: Piezas
+    // MARK: Pieces
 
     private static let linkSchemes = ["opencode://", "oc://", "opencode-pair://"]
     private static let linkHosts: Set<String> = ["pair", "connect", "join", "add"]
@@ -229,7 +229,7 @@ extension ServerPairing {
             return nil
         }
 
-        // Algunos clientes envuelven los datos en `server` o `connection`.
+        // Some clients wrap the data in `server` or `connection`.
         let payload = object["server"]?.objectValue
             ?? object["connection"]?.objectValue
             ?? object["data"]?.objectValue
@@ -293,7 +293,7 @@ extension ServerPairing {
             address = joinedHostPort(address, port: port)
         }
 
-        // `opencode://192.168.1.10:4096` sin parámetros.
+        // `opencode://192.168.1.10:4096` without parameters.
         if address.isEmpty,
            let host = components.host,
            !linkHosts.contains(host.lowercased())
@@ -316,7 +316,7 @@ extension ServerPairing {
     }
 
     private static func parseAddress(_ text: String) -> ServerPairing? {
-        // El QR puede llevar el aviso completo de `opencode serve`.
+        // The QR may carry the whole `opencode serve` notice.
         if let range = rangeOfURL(in: text) {
             return payload(from: String(text[range]))
         }
@@ -408,8 +408,8 @@ extension ServerPairing {
         return nil
     }
 
-    /// Dirección base y enlace completo de un `https://…/auth/connect/<código>`.
-    /// El código se conserva porque la dirección base sola devuelve 404.
+    /// Base address and full link of an `https://…/auth/connect/<code>`.
+    /// The code is kept because the base address alone returns 404.
     static func connectTarget(in text: String) -> (base: String, link: String)? {
         guard let range = rangeOfURL(in: text) else { return nil }
         let link = String(text[range])
@@ -434,7 +434,7 @@ extension ServerPairing {
         return (normalized, link)
     }
 
-    /// `/auth/connect/<código>`: sin el último segmento el servidor da 404.
+    /// `/auth/connect/<code>`: without the last segment the server gives 404.
     static func isConnectLink(_ url: URL) -> Bool {
         let segments = url.path.split(separator: "/").filter { !$0.isEmpty }
         guard segments.count >= 3,
@@ -446,9 +446,9 @@ extension ServerPairing {
         return true
     }
 
-    /// Enlace de conexión al que le falta el código (`…/auth/connect`, con o
-    /// sin barra final). Se rechaza al pegarlo en vez de guardar una dirección
-    /// que responde 404.
+    /// Connect link missing its code (`…/auth/connect`, with or without a
+    /// trailing slash). It is rejected when pasted instead of saving an
+    /// address that answers 404.
     static func isCodeLessConnectLink(_ text: String) -> Bool {
         let lowered = text.lowercased()
         guard lowered.contains("/auth/connect") else { return false }
@@ -457,7 +457,7 @@ extension ServerPairing {
               let url = URL(string: String(text[range])),
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.path
         else {
-            // Sin una URL completa solo queda mirar la forma del texto.
+            // Without a full URL, all that is left is the shape of the text.
             return !lowered.contains("/auth/connect/") || lowered.hasSuffix("/auth/connect/")
         }
 
@@ -469,7 +469,7 @@ extension ServerPairing {
             return false
         }
 
-        // Con código hay un segmento más después de «connect».
+        // With a code there is one more segment after "connect".
         return segments.count == index + 2
     }
 
@@ -480,10 +480,10 @@ extension ServerPairing {
     }
 }
 
-// MARK: - Servidores guardados
+// MARK: - Saved servers
 
-/// Un servidor ya emparejado. La contraseña no se guarda aquí: vive en el
-/// Llavero bajo `keychainAccount`.
+/// An already paired server. The password is not stored here: it lives in the
+/// Keychain under `keychainAccount`.
 struct ServerBookmark: Identifiable, Codable, Equatable {
     var id: UUID
     var name: String
@@ -492,7 +492,7 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
     var defaultDirectory: String
     var lastUsed: Date?
     var serverVersion: String?
-    /// Raíz del árbol de archivos de este servidor (ver `ConnectionSettings`).
+    /// Root of this server's file tree (see `ConnectionSettings`).
     var filesDirectory: String
 
     init(
@@ -526,8 +526,8 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
         case filesDirectory
     }
 
-    /// Los servidores guardados antes de existir el árbol configurable no
-    /// tienen `filesDirectory`: se lee como vacío en vez de fallar.
+    /// Servers saved before the configurable tree existed have no
+    /// `filesDirectory`: it is read as empty instead of failing.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
@@ -587,8 +587,8 @@ enum ServerBookmarksStorage {
 extension ServerBookmarksStorage {
     private static let activeKey = "opencode.bookmarks.active.v1"
 
-    /// Si alguna vez se guardó la lista de servidores (aunque esté vacía). Sirve
-    /// para no volver a convertir la configuración antigua.
+    /// Whether the server list was ever saved (even if empty). It avoids
+    /// converting the old configuration again.
     static func hasStored(defaults: UserDefaults = .standard) -> Bool {
         defaults.data(forKey: key) != nil
     }

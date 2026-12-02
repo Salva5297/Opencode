@@ -1,10 +1,10 @@
 import Darwin
 import Foundation
 
-/// Comprueba si este iPhone está dentro de una red de Tailscale. La VPN de
-/// Tailscale crea una interfaz `utun` con una dirección del rango CGNAT
-/// 100.64.0.0/10 o del prefijo IPv6 fd7a:115c:a1e0::/48. Otras VPN y las
-/// direcciones de la operadora (`pdp_ip`) no cuentan.
+/// Checks whether this iPhone is inside a Tailscale network. The Tailscale
+/// VPN creates a `utun` interface with an address from the CGNAT range
+/// 100.64.0.0/10 or the IPv6 prefix fd7a:115c:a1e0::/48. Other VPNs and the
+/// carrier's addresses (`pdp_ip`) do not count.
 enum TailscaleStatus {
     struct Report: Equatable {
         var connected: Bool
@@ -32,7 +32,7 @@ enum TailscaleStatus {
         return Report(connected: false, address: nil)
     }
 
-    /// Dirección IPv4 del rango 100.64.0.0/10 o IPv6 de Tailscale.
+    /// IPv4 address in the 100.64.0.0/10 range or a Tailscale IPv6 one.
     static func isTailscaleAddress(_ address: String) -> Bool {
         let value = address.lowercased()
         if value.hasPrefix("fd7a:115c:a1e0:") {
@@ -50,8 +50,8 @@ enum TailscaleStatus {
         return (64...127).contains(second)
     }
 
-    /// Servidor alcanzable por Tailscale: dirección de Tailscale o nombre
-    /// MagicDNS (`equipo.tailnet.ts.net`).
+    /// Server reachable over Tailscale: a Tailscale address or a MagicDNS name
+    /// (`machine.tailnet.ts.net`).
     static func isTailscaleHost(_ host: String) -> Bool {
         let value = host.lowercased()
         return value.hasSuffix(".ts.net") || isTailscaleAddress(value)
@@ -73,7 +73,7 @@ enum TailscaleStatus {
             return nil
         }
 
-        // Las direcciones de enlace local llevan el interfaz tras un `%`.
+        // Link-local addresses carry the interface after a `%`.
         let text = String(cString: host)
         if let index = text.firstIndex(of: "%") {
             return String(text[..<index])

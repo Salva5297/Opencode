@@ -1,8 +1,8 @@
 import XCTest
 @testable import OpencodeCore
 
-/// Las comprobaciones que la app ejecuta en **Ajustes → Comprobaciones internas**
-/// tienen que pasar también aquí: son la misma lógica.
+/// The checks the app runs in **Settings → Self-checks** have to pass here too:
+/// they are the same logic.
 final class SelfCheckTests: XCTestCase {
     func testEveryInternalCheckPasses() {
         let results = SelfCheck.run()

@@ -2,17 +2,17 @@ import SwiftUI
 import UIKit
 
 extension Notification.Name {
-    /// Aviso para que la terminal cierre también su teclado propio cuando se
-    /// toca fuera de ella (sin cerrarlo al pulsar sus propias teclas).
+    /// Notice so the terminal also closes its own keyboard when something
+    /// outside it is tapped (without closing it when its own keys are pressed).
     static let dismissTerminalKeyboard = Notification.Name("opencode.dismissTerminalKeyboard")
 }
 
-/// Cierra el teclado del sistema.
+/// Dismisses the system keyboard.
 @MainActor
 func dismissKeyboard() {
-    // `endEditing` fuerza a cualquier vista de texto de la ventana a soltar el
-    // foco; `resignFirstResponder` por sí solo no siempre basta (por ejemplo,
-    // la terminal de SwiftTerm).
+    // `endEditing` forces any text view in the window to give up the focus;
+    // `resignFirstResponder` alone is not always enough (for example,
+    // SwiftTerm's terminal).
     let windows = UIApplication.shared.connectedScenes
         .compactMap { $0 as? UIWindowScene }
         .flatMap(\.windows)
@@ -29,7 +29,7 @@ func dismissKeyboard() {
     )
 }
 
-/// Cierra el teclado del sistema y el propio de la terminal.
+/// Dismisses the system keyboard and the terminal's own one.
 @MainActor
 func dismissAllKeyboards() {
     dismissKeyboard()
@@ -37,7 +37,7 @@ func dismissAllKeyboards() {
 }
 
 extension View {
-    /// Cierra el teclado del sistema con un toque sin bloquear los gestos.
+    /// Dismisses the system keyboard on a tap without blocking gestures.
     func dismissKeyboardOnTap() -> some View {
         simultaneousGesture(
             TapGesture().onEnded {
@@ -46,7 +46,7 @@ extension View {
         )
     }
 
-    /// Cierra también el teclado propio de la terminal.
+    /// Dismisses the terminal's own keyboard too.
     func dismissAllKeyboardsOnTap() -> some View {
         simultaneousGesture(
             TapGesture().onEnded {
@@ -55,12 +55,11 @@ extension View {
         )
     }
 
-    /// Cierra el teclado al tocar en cualquier sitio que no sea un campo de
-    /// texto ni la terminal. Un `TapGesture` de SwiftUI sobre el contenedor
-    /// cerraría el teclado también al tocar un campo (y no habría forma de
-    /// escribir), así que el gesto vive en la ventana y su delegado ignora los
-    /// toques en las vistas que reciben teclado. Se instala una sola vez, en la
-    /// raíz de la app.
+    /// Dismisses the keyboard when tapping anywhere other than a text field or
+    /// the terminal. A SwiftUI `TapGesture` on the container would dismiss the
+    /// keyboard when tapping a field too (and there would be no way to type), so
+    /// the gesture lives in the window and its delegate ignores touches on the
+    /// views that receive the keyboard. It is installed once, at the app's root.
     func tapOutsideDismissesKeyboard() -> some View {
         background(
             KeyboardTapOutsideDismisser()
@@ -69,9 +68,9 @@ extension View {
     }
 }
 
-/// Instala un gesto de toque en la ventana mientras esta vista está en la
-/// jerarquía. No depende de `onAppear`/`onDisappear`: si la vista llega a una
-/// ventana, el gesto se instala; si se va, se retira.
+/// Installs a tap gesture on the window while this view is in the hierarchy. It
+/// does not depend on `onAppear`/`onDisappear`: if the view reaches a window,
+/// the gesture is installed; if it leaves, it is removed.
 private struct KeyboardTapOutsideDismisser: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = WindowReportingView(frame: .zero)
@@ -146,9 +145,9 @@ private struct KeyboardTapOutsideDismisser: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldReceive touch: UITouch
         ) -> Bool {
-            // Un toque en un campo de texto (o en la terminal, que también
-            // recibe teclado) mueve el foco; cerrar el teclado ahí haría
-            // imposible escribir.
+            // A tap on a text field (or on the terminal, which also receives
+            // the keyboard) moves the focus; dismissing the keyboard there would
+            // make typing impossible.
             !isTextInput(touch.view)
         }
 

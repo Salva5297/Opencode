@@ -1,8 +1,8 @@
 import XCTest
 @testable import OpencodeCore
 
-/// El reductor del turno se prueba con eventos del servidor tal cual llegan por
-/// `/api/event`, sin servidor ni red.
+/// The turn reducer is tested with server events exactly as they arrive over
+/// `/api/event`, with no server and no network.
 final class AgentActivityTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -257,7 +257,7 @@ final class AgentActivityTests: XCTestCase {
     }
 }
 
-/// La mezcla del hilo con el flujo: el mensaje del servidor manda siempre.
+/// Mixing the thread with the stream: the server message always wins.
 final class ChatOverlayTests: XCTestCase {
     private func messages(_ json: String) -> [ChatMessage] {
         ChatMessageParser.messages(from: Data(json.utf8))
@@ -322,8 +322,7 @@ final class ChatOverlayTests: XCTestCase {
     }
 }
 
-/// El parser del hilo: un tool que el servidor todavía está escribiendo no es
-/// un paso terminado.
+/// The thread parser: a tool the server is still writing is not a finished step.
 final class StreamingToolParserTests: XCTestCase {
     func testStreamingToolIsRunning() throws {
         let messages = ChatMessageParser.messages(from: Data("""

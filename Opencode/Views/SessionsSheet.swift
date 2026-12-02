@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Sesiones que ya existen en el servidor: se abren en su pestaña, o se
-/// enfoca la pestaña si ya estaba abierta.
+/// Sessions that already exist on the server: they open in their tab, or the tab
+/// is focused if it was already open.
 struct SessionsSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -12,7 +12,7 @@ struct SessionsSheet: View {
     @State private var error: String?
     @State private var pendingDeletion: ServerSession?
 
-    /// Selección múltiple para borrar varias sesiones de una vez.
+    /// Multiple selection to delete several sessions at once.
     @State private var isSelecting = false
     @State private var selection: Set<String> = []
     @State private var confirmingSelectionDeletion = false
@@ -123,7 +123,7 @@ struct SessionsSheet: View {
         }
     }
 
-    /// Barra de la selección múltiple: cuántas hay marcadas y el borrado.
+    /// Multiple-selection bar: how many are marked and the delete action.
     private var selectionBar: some View {
         HStack(spacing: 8) {
             Text(selectionCountLabel)
@@ -185,8 +185,8 @@ struct SessionsSheet: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // El identificador a la vista: es lo que se copia para
-                    // citar esta sesión desde el chat de otra.
+                    // The identifier in view: it is what is copied to cite this
+                    // session from another chat.
                     Text(session.id)
                         .font(OCTheme.mono(9))
                         .foregroundStyle(OCTheme.textFaint)
@@ -238,7 +238,7 @@ struct SessionsSheet: View {
         }
     }
 
-    /// Borra en el servidor todas las sesiones marcadas, una detrás de otra.
+    /// Deletes on the server every marked session, one after another.
     private func deleteSelection() async {
         let targets = sessions.filter { selection.contains($0.id) }
         guard !targets.isEmpty else { return }
@@ -264,7 +264,7 @@ struct SessionsSheet: View {
         }
     }
 
-    /// Borra la sesión en el servidor y la quita de la lista.
+    /// Deletes the session on the server and removes it from the list.
     private func delete(_ session: ServerSession) async {
         let removed = await model.deleteSession(session)
         selection.remove(session.id)
@@ -297,8 +297,8 @@ struct SessionsSheet: View {
 
         do {
             let values = try await client.sessions()
-            // Las sesiones que la app usa solo para alojar sus terminales no
-            // son chats y no se ofrecen aquí.
+            // The sessions the app uses only to host its terminals are not chats
+            // and are not offered here.
             sessions = values
                 .filter { !$0.isTerminalHost }
                 .sorted { $0.updated > $1.updated }

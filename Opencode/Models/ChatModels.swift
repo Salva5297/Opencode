@@ -4,10 +4,10 @@ struct ServerSession: Hashable {
     var id: String
     var title: String?
     var updated: Double
-    /// Agente y modelo que la sesión tiene elegidos en el servidor.
+    /// Agent and model the session has selected on the server.
     var selection: SessionSelection = SessionSelection()
-    /// Sesión que la app creó solo para que vivan dentro sus terminales
-    /// persistentes. No es un chat y no se ofrece en «Sesiones del servidor».
+    /// Session the app created only to host its persistent terminals. It is
+    /// not a chat and is not offered in "Server sessions".
     var isTerminalHost: Bool = false
 
     static func parse(_ value: JSONValue) -> ServerSession? {
@@ -42,20 +42,20 @@ struct PermissionRequest: Identifiable, Hashable {
     }
 }
 
-/// Un paso de un mensaje: lo que el agente piensa, la herramienta que llama y
-/// el texto que contesta. La vista los pinta por separado para que el proceso
-/// se pueda plegar y la respuesta quede siempre a la vista.
+/// A step of a message: what the agent thinks, the tool it calls and the
+/// text it answers. The view draws them separately so the process can be
+/// folded and the answer always stays in view.
 struct ChatBlock: Identifiable, Hashable {
     enum Kind: String, Hashable {
-        /// Texto de la respuesta.
+        /// Text of the answer.
         case text
-        /// Razonamiento del agente.
+        /// The agent's reasoning.
         case reasoning
-        /// Llamada a una herramienta con su entrada y su salida.
+        /// Call to a tool with its input and its output.
         case tool
-        /// Comando de shell del servidor.
+        /// Server shell command.
         case shell
-        /// Aviso del sistema o compactación.
+        /// System notice or compaction.
         case note
     }
 
@@ -70,15 +70,15 @@ struct ChatBlock: Identifiable, Hashable {
     var title: String
     var body: String
     var status: Status = .done
-    /// Cuándo empezó el paso y cuándo llegó su último cambio, cuando el
-    /// servidor los publica.
+    /// When the step started and when its last change arrived, when the
+    /// server publishes them.
     var startedAt: Date?
     var updatedAt: Date?
-    /// Lo que la herramienta dice de su avance: líneas leídas, porcentaje, un
-    /// mensaje suelto.
+    /// What the tool says about its progress: lines read, a percentage, a
+    /// loose message.
     var progress: String?
-    /// El servidor todavía está escribiendo esta parte (`state.status` vale
-    /// `streaming`): se pinta como en curso aunque falte su entrada completa.
+    /// The server is still writing this part (`state.status` is `streaming`):
+    /// it is drawn as in progress even if its full input is missing.
     var isStreaming: Bool = false
 
     var isRunning: Bool {
@@ -91,8 +91,8 @@ struct ChatBlock: Identifiable, Hashable {
         return false
     }
 
-    /// El paso ya no trabaja: la vista lo pliega sola. Mientras trabaja se
-    /// queda desplegado.
+    /// The step is no longer working: the view folds it on its own. While it
+    /// works it stays expanded.
     var isFinished: Bool { !isRunning }
 }
 
@@ -104,9 +104,9 @@ struct ChatMessage: Identifiable, Hashable {
         case system
     }
 
-    /// Cómo va una compactación de la conversación (`type: "compaction"`). El
-    /// servidor la escribe en el hilo con su propio estado, así que se puede
-    /// enseñar el resumen en marcha y decir por qué falló.
+    /// State of a conversation compaction (`type: "compaction"`). The server
+    /// writes it into the thread with its own status, so the summary can be
+    /// shown in progress and say why it failed.
     enum Compaction: Hashable {
         case running
         case completed
@@ -122,14 +122,14 @@ struct ChatMessage: Identifiable, Hashable {
     var role: Role
     var text: String
     var timestamp: Date?
-    /// El mensaje partido en pasos. Vacío en los que no se dividen.
+    /// The message split into steps. Empty for those that are not split.
     var blocks: [ChatBlock] = []
-    /// El servidor ya cerró el mensaje (`time.completed`).
+    /// The server already closed the message (`time.completed`).
     var isFinished: Bool = true
-    /// Solo en las compactaciones: su estado en el servidor.
+    /// Only on compactions: their state on the server.
     var compaction: Compaction?
 
-    /// La respuesta: solo el texto, sin el proceso que lo produjo.
+    /// The answer: only the text, without the process that produced it.
     var answer: String {
         blocks
             .filter { $0.kind == .text }
@@ -138,12 +138,12 @@ struct ChatMessage: Identifiable, Hashable {
             .joined(separator: "\n\n")
     }
 
-    /// El proceso: razonamiento, herramientas y shell, en su orden.
+    /// The process: reasoning, tools and shell, in order.
     var steps: [ChatBlock] {
         blocks.filter { $0.kind != .text }
     }
 
-    /// Hay algún paso trabajando ahora mismo.
+    /// Some step is working right now.
     var hasRunningStep: Bool {
         blocks.contains(where: \.isRunning)
     }
@@ -182,12 +182,12 @@ enum ChatStatus: Equatable {
     }
 }
 
-/// Lo que el propio hilo dice del trabajo del agente, sin depender de los
-/// avisos del servidor.
+/// What the thread itself says about the agent's work, without depending on
+/// the server's notices.
 enum ChatRunState {
-    /// El turno terminó: el último mensaje no es del usuario y el del agente
-    /// está cerrado, sin ningún paso en marcha. Una compactación en marcha
-    /// también cuenta como trabajo del agente: el turno sigue vivo.
+    /// The turn ended: the last message is not the user's and the agent's is
+    /// closed, with no step in progress. A compaction in progress also counts
+    /// as agent work: the turn is still alive.
     static func isFinished(_ messages: [ChatMessage]) -> Bool {
         guard let last = messages.last, last.role != .user else { return false }
         if last.hasRunningStep { return false }
@@ -198,19 +198,19 @@ enum ChatRunState {
     }
 }
 
-/// Cuánto contexto lleva la conversación: lo que el último turno del agente
-/// metió en el modelo y lo que cabe en él.
+/// How much context the conversation carries: what the agent's last turn put
+/// into the model and what fits in it.
 struct ChatContextUsage: Equatable {
     var used: Int
     var limit: Int?
 
-    /// Lo que queda por usar, cuando el servidor publica el tope.
+    /// What is left to use, when the server publishes the limit.
     var remaining: Int? {
         guard let limit else { return nil }
         return max(0, limit - used)
     }
 
-    /// Proporción usada, de 0 a 1.
+    /// Fraction used, from 0 to 1.
     var fraction: Double? {
         guard let limit, limit > 0 else { return nil }
         return min(1, Double(used) / Double(limit))
@@ -220,7 +220,7 @@ struct ChatContextUsage: Equatable {
         fraction.map { Int(($0 * 100).rounded()) }
     }
 
-    /// Número corto para la cabecera: `816`, `24,3k` o `200k`.
+    /// Short number for the header: `816`, `24.3k` or `200k`.
     static func short(_ tokens: Int) -> String {
         guard tokens >= 1000 else { return "\(max(0, tokens))" }
         let thousands = Double(tokens) / 1000
@@ -235,13 +235,13 @@ struct ChatContextUsage: Equatable {
 }
 
 enum ChatContextReader {
-    /// Tokens que ocupa el contexto: la entrada que el agente mandó al modelo
-    /// más lo que escribió. La caché leída ya era contexto y la escrita va
-    /// dentro de la entrada, así que no se cuentan aparte.
+    /// Tokens the context occupies: the input the agent sent to the model
+    /// plus what it wrote. Cache reads were already context and cache writes
+    /// are part of the input, so they are not counted separately.
     ///
-    /// Se cuenta desde la última compactación, que reinicia el contexto: justo
-    /// después de una, lo que queda es su resumen y se estima con sus
-    /// caracteres (unas cuatro letras por token).
+    /// It is counted since the last compaction, which resets the context:
+    /// right after one, what remains is its summary, estimated from its
+    /// characters (about four letters per token).
     static func usedTokens(from values: [JSONValue]) -> Int? {
         func time(_ value: JSONValue) -> Double {
             value["time"]?["created"]?.doubleValue ?? 0
@@ -273,8 +273,8 @@ enum ChatContextReader {
     }
 }
 
-/// Convierte los mensajes proyectados por el servidor en algo que se pueda
-/// mostrar sin saber todas las variantes del esquema.
+/// Turns the messages projected by the server into something that can be
+/// shown without knowing every schema variant.
 enum ChatMessageParser {
     static func messages(from values: [JSONValue]) -> [ChatMessage] {
         let parsed: [(index: Int, message: ChatMessage)] = values.enumerated().compactMap { offset, value in
@@ -289,17 +289,17 @@ enum ChatMessageParser {
         return messages(from: value["data"]?.arrayValue ?? value.arrayValue ?? [])
     }
 
-    /// El hilo siempre se lee de arriba abajo como ocurrió: primero el prompt y
-    /// después el trabajo del agente. El servidor no siempre respeta
-    /// `order=asc`, así que se ordena aquí por hora de creación y, cuando dos
-    /// mensajes comparten hora, el del usuario va antes que la respuesta.
+    /// The thread is always read top to bottom as it happened: first the
+    /// prompt and then the agent's work. The server does not always honour
+    /// `order=asc`, so it is sorted here by creation time and, when two
+    /// messages share a time, the user's goes before the answer.
     private static func ordered(
         _ parsed: [(index: Int, message: ChatMessage)]
     ) -> [ChatMessage] {
         guard parsed.count > 1 else { return parsed.map { $0.message } }
 
-        // Los mensajes sin hora heredan la del anterior para no romper el hilo
-        // cuando el servidor omite `time`.
+        // Messages without a time inherit the previous one's so the thread is
+        // not broken when the server omits `time`.
         var keys: [Date] = []
         var last = Date(timeIntervalSince1970: 0)
         for item in parsed {
@@ -324,8 +324,8 @@ enum ChatMessageParser {
         }.map { $0.message }
     }
 
-    /// Solo separa al usuario del agente: ante la misma hora, el prompt va
-    /// antes que la respuesta. Los demás mensajes conservan su orden.
+    /// Only separates the user from the agent: at the same time, the prompt
+    /// goes before the answer. Other messages keep their order.
     private static func rank(_ role: ChatMessage.Role) -> Int {
         switch role {
         case .user:
@@ -390,9 +390,9 @@ enum ChatMessageParser {
             )
 
         case "compaction":
-            // La compactación se queda en el hilo también mientras resume y
-            // cuando falla: antes se descartaba si no traía ya el resumen, así
-            // que `/compact` parecía no enviarse.
+            // The compaction stays in the thread while it summarizes and when
+            // it fails: it used to be dropped if it did not already carry the
+            // summary, so `/compact` seemed not to be sent.
             let summary = value["summary"]?.stringValue ?? ""
             let failure = value["error"]?["message"]?.stringValue
             let status = value["status"]?.stringValue ?? "completed"
@@ -422,9 +422,9 @@ enum ChatMessageParser {
                     : "Compactación: \(summary)"
             }
 
-            // El bloque lleva el resumen; en una compactación fallada o sin
-            // resumen, lleva lo que dice el mensaje, para que al desplegarlo se
-            // lea qué pasó y no un bloque vacío.
+            // The block carries the summary; in a failed or summary-less
+            // compaction, it carries what the message says, so that expanding
+            // it shows what happened and not an empty block.
             let body = summary.isEmpty && !state.isRunning ? text : summary
 
             return ChatMessage(
@@ -446,14 +446,14 @@ enum ChatMessageParser {
             )
 
         default:
-            // idle, agent-switched, model-switched, location-switched y demás
-            // mensajes de control no aportan nada al hilo visible.
+            // idle, agent-switched, model-switched, location-switched and other
+            // control messages add nothing to the visible thread.
             return nil
         }
     }
 
-    /// Parte el contenido del mensaje del agente en pasos: razonamiento,
-    /// herramientas y texto.
+    /// Splits the agent message's content into steps: reasoning, tools and
+    /// text.
     static func assistantBlocks(
         _ content: JSONValue?,
         messageID: String,
@@ -490,9 +490,9 @@ enum ChatMessageParser {
             }
         }
 
-        // Mientras el mensaje siga abierto, el último paso escrito es el que se
-        // está componiendo: muestra el símbolo de carga. Un tool en curso ya se
-        // pinta solo, por su estado.
+        // While the message is still open, the last written step is the one
+        // being composed: it shows the loading symbol. A running tool already
+        // draws itself, by its state.
         if !finished, let last = blocks.indices.last,
            blocks[last].kind == .text || blocks[last].kind == .reasoning {
             blocks[last].status = .running
@@ -519,9 +519,9 @@ enum ChatMessageParser {
             lines.append(output)
         }
 
-        // El estado que manda el servidor mientras escribe una llamada es
-        // `streaming`: el paso está en curso, no terminado. Antes caía en el
-        // caso por defecto y se pintaba con su marca de terminado y plegado.
+        // The state the server sends while it writes a call is `streaming`:
+        // the step is in progress, not finished. It used to fall into the
+        // default case and be drawn with its finished mark, folded.
         let raw = (state?["status"]?.stringValue ?? "").lowercased()
         let status: ChatBlock.Status
         var isStreaming = false
@@ -535,8 +535,8 @@ enum ChatMessageParser {
         case "completed", "complete", "success", "done", "finished":
             status = .done
         default:
-            // Sin estado conocido: si el mensaje sigue abierto, el paso es el
-            // que se está componiendo; si ya se cerró, quedó terminado.
+            // No known status: if the message is still open, the step is the
+            // one being composed; if it already closed, it ended.
             status = finished ? .done : .running
         }
 
@@ -561,9 +561,9 @@ enum ChatMessageParser {
         return Date(timeIntervalSince1970: value / 1000)
     }
 
-    /// Lo que la herramienta recibió, en una línea: el comando o la ruta. Si la
-    /// entrada llega a medias —`state.input` es el JSON que se está
-    /// escribiendo—, se enseña tal cual y no se intenta leer.
+    /// What the tool received, on one line: the command or the path. If the
+    /// input arrives half-written (`state.input` is the JSON being typed), it
+    /// is shown as is and not parsed.
     private static func inputLines(_ input: JSONValue?) -> [String] {
         guard let input else { return [] }
 

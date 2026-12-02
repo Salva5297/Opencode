@@ -5,9 +5,9 @@ enum LayoutMode: Equatable {
     case semiOpen
     case open
 
-    /// Sin una API de posturas de plegable en UIKit, se deduce del ancho: la
-    /// pantalla externa es compacta, la interna ancha y la semia bierta deja el
-    /// contenido arriba y una segunda pestaña abajo.
+    /// Without a foldable-posture API in UIKit, it is deduced from the width:
+    /// the outer screen is compact, the inner one wide, and half-open leaves the
+    /// content on top and a second tab below.
     static func resolve(width: CGFloat, sizeClass: UserInterfaceSizeClass?) -> LayoutMode {
         if width < 560 {
             return .folded

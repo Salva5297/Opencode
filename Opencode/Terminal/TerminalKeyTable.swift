@@ -22,9 +22,9 @@ struct TerminalKeyChord: Hashable {
     }
 }
 
-/// Tabla pura de teclas para la pestaña de terminal: qué secuencia recibe el
-/// PTY para cada combinación. Sirve para Ctrl+C, Ctrl+D, limpiar pantalla y
-/// las teclas especiales.
+/// Pure key table for the terminal tab: which sequence the PTY receives for
+/// each combination. It covers Ctrl+C, Ctrl+D, clearing the screen and the
+/// special keys.
 enum TerminalKeyTable {
     static let hardwareChords: [TerminalKeyChord] = [
         .init(key: "c", control: true),
@@ -40,9 +40,9 @@ enum TerminalKeyTable {
         .init(key: "k", command: true)
     ]
 
-    /// Secuencia para el teclado propio de la app: cualquier tecla legible, con
-    /// o sin modificadores. ⌥ y ⌘ se envían como meta (ESC + tecla), porque un
-    /// PTY remoto no recibe Cmd; ⌘K limpia la pantalla, como en macOS.
+    /// Sequence for the app's own keyboard: any readable key, with or without
+    /// modifiers. ⌥ and ⌘ are sent as meta (ESC + key), because a remote PTY
+    /// does not receive Cmd; ⌘K clears the screen, as on macOS.
     static func keyboardSequence(for chord: TerminalKeyChord) -> String? {
         let key = chord.key.lowercased()
 
@@ -95,7 +95,7 @@ enum TerminalKeyTable {
         }
 
         if chord.command && !chord.option && character == "k" {
-            // Limpiar pantalla: mismo efecto que Ctrl+L en la mayoría de shells.
+            // Clear the screen: same effect as Ctrl+L in most shells.
             return "\u{0C}"
         }
 
@@ -106,8 +106,8 @@ enum TerminalKeyTable {
         return String(value)
     }
 
-    /// Mapa de teclas con Ctrl, como en un terminal: las letras dan 0x01–0x1A
-    /// y los símbolos sus códigos de control habituales.
+    /// Key map with Ctrl, as in a terminal: letters give 0x01–0x1A and symbols
+    /// give their usual control codes.
     static let controlKeys: [Character: String] = {
         var map: [Character: String] = [:]
 
@@ -128,7 +128,7 @@ enum TerminalKeyTable {
         map["_"] = "\u{1F}"
         map["?"] = "\u{7F}"
 
-        // Los dígitos con Shift llegan como sus símbolos equivalentes.
+        // Digits with Shift arrive as their equivalent symbols.
         map["2"] = "\u{0}"
         map["3"] = "\u{1B}"
         map["4"] = "\u{1C}"
@@ -140,7 +140,7 @@ enum TerminalKeyTable {
         return map
     }()
 
-    /// Cada tecla sin Shift con el símbolo que produce al pulsar Shift.
+    /// Each key without Shift with the symbol it produces when Shift is pressed.
     static let shiftedKeys: [Character: Character] = [
         "1": "!", "2": "@", "3": "#", "4": "$", "5": "%",
         "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
@@ -148,7 +148,7 @@ enum TerminalKeyTable {
         ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?", "`": "~"
     ]
 
-    /// Secuencias F1–F12 compatibles con xterm.
+    /// F1–F12 sequences compatible with xterm.
     static func functionKey(_ index: Int) -> String? {
         let sequences = [
             "\u{1B}OP", "\u{1B}OQ", "\u{1B}OR", "\u{1B}OS",
@@ -174,7 +174,7 @@ enum TerminalKeyTable {
         }
 
         if chord.command && !chord.control && !chord.option && key == "k" {
-            // Limpiar pantalla: mismo efecto que Ctrl+L en la mayoría de shells.
+            // Clear the screen: same effect as Ctrl+L in most shells.
             return "\u{0C}"
         }
 

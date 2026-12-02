@@ -5,9 +5,9 @@ struct ConnectionSettings: Codable, Equatable {
     var defaultDirectory: String = ""
     var username: String = "opencode"
 
-    /// Raíz del árbol de archivos de la sección **Archivos**. Vacía o `/`
-    /// significa el sistema completo del servidor; una carpeta concreta limita
-    /// el árbol a esa carpeta y sus hijos.
+    /// Root of the file tree in the **Files** section. Empty or `/` means the
+    /// server's whole system; a specific folder limits the tree to that folder
+    /// and its children.
     var filesDirectory: String = ""
 
     private enum CodingKeys: String, CodingKey {
@@ -29,8 +29,8 @@ struct ConnectionSettings: Codable, Equatable {
         self.filesDirectory = filesDirectory
     }
 
-    /// Los ajustes guardados por versiones anteriores no tienen todas las
-    /// claves: se completan con sus valores por defecto en vez de fallar.
+    /// Settings saved by earlier versions do not have every key: they are
+    /// completed with their defaults instead of failing.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = ConnectionSettings()
@@ -42,7 +42,7 @@ struct ConnectionSettings: Codable, Equatable {
             ?? defaults.filesDirectory
     }
 
-    /// Carpeta normalizada del árbol: siempre absoluta y sin barra final.
+    /// Normalized tree folder: always absolute and without a trailing slash.
     var normalizedFilesDirectory: String {
         let trimmed = filesDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "/" }
@@ -61,9 +61,9 @@ struct ConnectionSettings: Codable, Equatable {
         var value = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
 
-        // `ftp://…`, `file://…` y demás no son un servidor de OpenCode: sin
-        // esto se convertirían en `http://ftp://…`, que es una dirección válida
-        // para `URL` pero no lleva a ninguna parte.
+        // `ftp://…`, `file://…` and the like are not an OpenCode server: without
+        // this they would become `http://ftp://…`, which is a valid address
+        // for `URL` but leads nowhere.
         if let scheme = AddressText.schemePrefix(value), !AddressText.isWebScheme(scheme) {
             return nil
         }

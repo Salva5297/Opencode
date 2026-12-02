@@ -1,7 +1,7 @@
 import Foundation
 
-/// Una fila visible del árbol de ficheros: la entrada del servidor y su
-/// profundidad, que es lo que da la sangría.
+/// A visible row of the file tree: the server entry and its depth, which is
+/// what gives the indentation.
 struct FileTreeRow: Identifiable, Hashable {
     let entry: FileEntry
     let depth: Int
@@ -12,21 +12,21 @@ struct FileTreeRow: Identifiable, Hashable {
     var isDirectory: Bool { entry.isDirectory }
 }
 
-/// Árbol de ficheros del servidor con carga perezosa.
+/// File tree of the server with lazy loading.
 ///
-/// Solo pide los hijos de las carpetas que el usuario abre, los guarda y los
-/// reutiliza al plegar y desplegar, y descarta las respuestas que llegan
-/// después de reiniciar el árbol (otro servidor u otra raíz). Así la sección
-/// aparece al momento con lo ya cargado y no se queda esperando una lista
-/// enorme.
+/// It only requests the children of folders the user opens, caches them and
+/// reuses them when folding and unfolding, and discards answers that arrive
+/// after the tree is reset (another server or another root). That way the
+/// section appears instantly with what is already loaded and does not wait for a
+/// huge listing.
 @MainActor
 final class FilesTreeModel: ObservableObject {
-    /// Raíz configurada, absoluta (`/` o `/home/tu/proyecto`). Es también la
-    /// ubicación que se manda al servidor, así que el árbol no sale de ella.
+    /// Configured root, absolute (`/` or `/home/you/project`). It is also the
+    /// location sent to the server, so the tree does not go above it.
     @Published private(set) var root = "/"
 
-    /// Hijos ya pedidos, por carpeta. La clave `""` es la raíz; el resto son
-    /// rutas relativas a ella (`""`, `config`, `config/agents`…).
+    /// Children already requested, per folder. The key `""` is the root; the
+    /// rest are paths relative to it (`""`, `config`, `config/agents`…).
     @Published private(set) var children: [String: [FileEntry]] = [:]
 
     @Published private(set) var loading: Set<String> = []
@@ -34,10 +34,10 @@ final class FilesTreeModel: ObservableObject {
     @Published private(set) var expanded: Set<String> = []
 
     private var configuredRoot: String?
-    /// Cambia al reiniciar el árbol para descartar respuestas viejas.
+    /// Bumped when the tree is reset, to discard old answers.
     private var generation = 0
 
-    // MARK: - Filas visibles
+    // MARK: - Visible rows
 
     var rows: [FileTreeRow] {
         var output: [FileTreeRow] = []
@@ -73,10 +73,10 @@ final class FilesTreeModel: ObservableObject {
         errors[Self.key(path)]
     }
 
-    // MARK: - Carga
+    // MARK: - Loading
 
-    /// Ajusta la raíz y carga su primer nivel. Si no cambia, no repite la
-    /// petición salvo que falte.
+    /// Sets the root and loads its first level. If it does not change, the
+    /// request is not repeated unless something is missing.
     func configure(root newRoot: String, client: OpenCodeClient?) async {
         let value = Self.absolute(newRoot)
 
@@ -100,7 +100,7 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    /// Olvida todo (otro servidor): la próxima `configure` vuelve a empezar.
+    /// Forgets everything (another server): the next `configure` starts over.
     func invalidate() {
         generation += 1
         configuredRoot = nil
@@ -110,12 +110,13 @@ final class FilesTreeModel: ObservableObject {
         expanded = []
     }
 
-    /// Abre o cierra una carpeta; al abrirla pide sus hijos si no los tiene.
+    /// Opens or closes a folder; opening it requests its children if it does
+    /// not have them.
     func toggle(_ path: String, client: OpenCodeClient?) async {
         let key = Self.key(path)
         guard !key.isEmpty else { return }
 
-        // Si la última carga falló, volver a tocar reintenta en vez de cerrar.
+        // If the last load failed, tapping again retries instead of closing.
         if expanded.contains(key), errors[key] == nil {
             expanded.remove(key)
             return
@@ -127,8 +128,8 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    /// Despliega una carpeta y sus padres para dejarla a la vista, sin cerrar
-    /// nada de camino.
+    /// Expands a folder and its parents to bring it into view, closing nothing
+    /// on the way.
     func expand(_ path: String, client: OpenCodeClient?) async {
         let key = Self.key(path)
         guard !key.isEmpty else { return }
@@ -147,7 +148,7 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    /// Recarga la raíz y todas las carpetas abiertas, sin cerrarlas.
+    /// Reloads the root and every open folder, without closing them.
     func refresh(client: OpenCodeClient?) async {
         guard let client else { return }
 
@@ -192,9 +193,9 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    // MARK: - Utilidades
+    // MARK: - Utilities
 
-    /// Carpetas primero y luego por nombre, como en el resto del árbol.
+    /// Folders first and then by name, as in the rest of the tree.
     private static func sorted(_ entries: [FileEntry]) -> [FileEntry] {
         entries.sorted { lhs, rhs in
             if lhs.isDirectory != rhs.isDirectory {
@@ -204,9 +205,9 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    /// El servidor devuelve las rutas relativas a la ubicación, con la carpeta
-    /// pedida delante (`config/agents/`). Si alguna versión devolviera solo el
-    /// nombre, se recompone aquí para que las rutas del árbol sean únicas.
+    /// The server returns paths relative to the location, with the requested
+    /// folder in front (`config/agents/`). If any version returned only the
+    /// name, it is rebuilt here so the tree's paths are unique.
     private static func scoped(_ entries: [FileEntry], folder: String) -> [FileEntry] {
         guard !folder.isEmpty else { return entries }
 
@@ -223,12 +224,12 @@ final class FilesTreeModel: ObservableObject {
         }
     }
 
-    /// Clave de una carpeta: relativa a la raíz y sin barras en los extremos.
+    /// A folder's key: relative to the root and without slashes at either end.
     nonisolated static func key(_ path: String) -> String {
         path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
-    /// Ruta absoluta y sin barra final; vacía cuenta como `/`.
+    /// Absolute path without a trailing slash; empty counts as `/`.
     nonisolated static func absolute(_ path: String) -> String {
         var value = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return "/" }

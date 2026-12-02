@@ -1,7 +1,7 @@
 import Foundation
 
-/// Idioma de la app. Se guarda en `UserDefaults` y `L(_:_:)` devuelve el texto
-/// en el idioma elegido; `system` sigue al idioma del iPhone.
+/// The app's language. It is stored in `UserDefaults` and `L(_:_:)` returns
+/// the text in the chosen language; `system` follows the iPhone's language.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case system
     case spanish
@@ -9,7 +9,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     static let storageKey = "opencode.language.v1"
 
-    /// El idioma en vigor ahora mismo. `AppModel` lo actualiza al cambiarlo.
+    /// The language in force right now. `AppModel` updates it when it changes.
     nonisolated(unsafe) static var current: AppLanguage = AppLanguage.stored()
 
     var id: String { rawValue }
@@ -49,8 +49,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 }
 
-/// Texto en el idioma de la app. Se escribe el español y el inglés en la
-/// misma línea para que no se pierda ninguna traducción.
+/// Text in the app's language. The Spanish and the English are written on the
+/// same line so that no translation is ever lost.
 func L(_ spanish: String, _ english: String) -> String {
     AppLanguage.current.isEnglish ? english : spanish
 }

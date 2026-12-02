@@ -2,17 +2,17 @@ import SwiftUI
 import SwiftTerm
 import UIKit
 
-/// Pestaña de terminal: la vista de SwiftTerm, la barra de teclas propia y,
-/// cuando se pide, el teclado completo de la app.
+/// Terminal tab: the SwiftTerm view, the app's own key bar and, when asked
+/// for, the app's full keyboard.
 struct TerminalPane: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var session: TerminalSession
 
-    /// Modificadores armados: se aplican a la siguiente tecla.
+    /// Armed modifiers: they apply to the next key.
     @State private var armed: Set<TerminalKeyboardModifier> = []
 
-    /// El teclado propio vive en la sesión: así el botón de la barra puede
-    /// mostrarlo y ocultarlo aunque la vista se vuelva a dibujar.
+    /// The app's own keyboard lives in the session, so the bar button can show
+    /// and hide it even when the view is drawn again.
     private var showKeyboard: Binding<Bool> {
         Binding(
             get: { session.showsKeyboard },
@@ -47,8 +47,9 @@ struct TerminalPane: View {
                 )
                 .transition(.move(edge: .bottom))
             } else {
-                // Con el teclado propio abierto sobran estas teclas: ya están
-                // en el panel, con el mismo estilo negro que en el chat.
+                // With the app's own keyboard open these keys are superfluous:
+                // they are already in the panel, in the same black style as in
+                // the chat.
                 TerminalKeyBar(
                     session: session,
                     armed: $armed,
@@ -57,8 +58,8 @@ struct TerminalPane: View {
                 .transition(.opacity)
             }
         }
-        // Botón del teclado en la barra (en el iPhone Duo, el rail derecho):
-        // oculta el teclado abierto y lo vuelve a mostrar.
+        // Keyboard button in the bar (on the iPhone Duo, the right rail):
+        // it hides the open keyboard and shows it again.
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -75,21 +76,21 @@ struct TerminalPane: View {
                 }
             }
         }
-        // La raíz de la app instala el gesto de tocar fuera; aquí solo se
-        // escucha el aviso para cerrar también el teclado propio.
+        // The app root installs the tap-outside gesture; here it only listens
+        // for the notice to dismiss the app's own keyboard too.
         .onReceive(NotificationCenter.default.publisher(for: .dismissTerminalKeyboard)) { _ in
             session.showsKeyboard = false
         }
         .onChange(of: session.showsKeyboard) { _, shown in
-            // Con el teclado propio abierto sobra el del sistema: se cierra
-            // para no dejar solo un trozo de terminal.
+            // With the app's own keyboard open the system one is superfluous:
+            // it is closed so it does not leave only a sliver of terminal.
             if shown {
                 session.hideSystemKeyboard()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            // Si el usuario toca la terminal y aparece el teclado del sistema,
-            // el propio se aparta para no apilar dos teclados.
+            // If the user taps the terminal and the system keyboard appears,
+            // the app's own steps aside so two keyboards are not stacked.
             session.systemKeyboardVisible = true
             session.showsKeyboard = false
         }
@@ -98,8 +99,8 @@ struct TerminalPane: View {
         }
     }
 
-    /// Cuando el PTY termina o la conexión se cae, la pestaña ofrece
-    /// reconectar o abrir otra terminal en la misma carpeta.
+    /// When the PTY ends or the connection drops, the tab offers to reconnect
+    /// or to open another terminal in the same folder.
     private var finishedBar: some View {
         HStack(spacing: 8) {
             Text(session.status.label)
@@ -192,13 +193,13 @@ struct TerminalViewRepresentable: UIViewRepresentable {
     }
 }
 
-/// TerminalView con un puente de teclado: añade Ctrl+tecla y Cmd+K a los
-/// comandos propios (Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+L, Ctrl+K...) para un
-/// teclado físico. En chats y navegador no se registra nada, así que Cmd+letra
-/// sigue yendo al sistema.
+/// TerminalView with a keyboard bridge: it adds Ctrl+key and Cmd+K to the app's
+/// own commands (Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+L, Ctrl+K...) for a hardware
+/// keyboard. In chats and the browser nothing is registered, so Cmd+letter still
+/// goes to the system.
 ///
-/// El teclado en pantalla no vive aquí: lo pinta `TerminalPane` con SwiftUI,
-/// así las teclas de ⌘, ⌃ y ⌥ están siempre a la vista.
+/// The on-screen keyboard does not live here: `TerminalPane` draws it with
+/// SwiftUI, so the ⌘, ⌃ and ⌥ keys are always in view.
 final class KeyCommandTerminalView: TerminalView {
     var hardwareKeyHandler: ((TerminalKeyChord) -> Void)?
 
@@ -216,18 +217,18 @@ final class KeyCommandTerminalView: TerminalView {
         buildDismissGesture()
     }
 
-    /// Un doble toque en la terminal cierra el teclado (el del sistema y el
-    /// propio de la app). SwiftTerm usa el doble toque para seleccionar una
-    /// palabra y abrir su menú; como aquí está reservado para cerrar el
-    /// teclado, ese menú se oculta justo después.
+    /// A double tap in the terminal dismisses the keyboard (the system one and
+    /// the app's own). SwiftTerm uses the double tap to select a word and open
+    /// its menu; since here it is reserved for dismissing the keyboard, that
+    /// menu is hidden right afterwards.
     private func buildDismissGesture() {
         let tap = UITapGestureRecognizer(
             target: self,
             action: #selector(dismissKeyboardGesture(_:))
         )
         tap.numberOfTapsRequired = 2
-        // No se come los toques: el resto de gestos de la terminal (pulsación
-        // larga, selección por triple toque, scroll…) siguen funcionando.
+        // It does not eat the touches: the rest of the terminal's gestures
+        // (long press, triple-tap selection, scroll…) keep working.
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
     }

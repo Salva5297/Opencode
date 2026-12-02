@@ -1,11 +1,11 @@
 import Foundation
 
-// MARK: - Estado del turno
+// MARK: - Turn state
 
-/// Lo que el agente está haciendo en este instante. Sale de los eventos del
-/// servidor (`/api/event`), no del hilo: `/message` llega por sondeo y siempre
-/// va por detrás. Es lógica pura —sin SwiftUI ni red— y se prueba con fixtures
-/// grabados del servidor.
+/// What the agent is doing right now. It comes from the server events
+/// (`/api/event`), not from the thread: `/message` arrives by polling and is
+/// always behind. It is pure logic —no SwiftUI and no network— and it is
+/// tested with fixtures recorded from the server.
 struct AgentActivity: Equatable {
     enum Phase: Equatable {
         case idle
@@ -33,19 +33,20 @@ struct AgentActivity: Equatable {
     var tokens: Int?
     var filesChanged: [String] = []
 
-    /// Lo que el turno ha hecho hasta ahora, en marcas. La fase se deduce de
-    /// ellas: así nunca quedan dos estados contradictorios.
+    /// What the turn has done so far, as flags. The phase is deduced from
+    /// them, so two contradictory states never coexist.
     var signals = Signals()
-    /// Último `ordinal` visto en cada flujo (texto, razonamiento), para
-    /// descartar los trozos que llegan tarde o repetidos.
+    /// Last `ordinal` seen on each stream (text, reasoning), to discard the
+    /// chunks that arrive late or repeated.
     var ordinals: [String: Int] = [:]
 
     var phase: Phase { signals.phase }
 
-    /// El turno sigue trabajando. Con esto falso no hay barra ni paso en curso.
+    /// The turn is still working. When false there is no bar and no current
+    /// step.
     var isActive: Bool { phase.isActive }
 
-    /// Marcas internas del turno. La precedencia la fija `phase`.
+    /// Internal flags of the turn. `phase` fixes the precedence.
     struct Signals: Equatable {
         var starting = false
         var thinking = false
@@ -70,9 +71,8 @@ struct AgentActivity: Equatable {
             case interrupted(String)
         }
 
-        /// Precedencia: permiso o formulario, error, compactación, reintento,
-        /// herramienta en curso, herramienta preparándose, respuesta,
-        /// razonamiento, arranque.
+        /// Precedence: permission or form, error, compaction, retry, running
+        /// tool, tool being prepared, answer, reasoning, start-up.
         var phase: AgentActivity.Phase {
             if let permission { return .waitingPermission(permission) }
             if form { return .waitingForm }
@@ -102,8 +102,8 @@ struct AgentActivity: Equatable {
 }
 
 extension AgentActivity.Phase {
-    /// Estados en los que el turno sigue vivo. Un fallo o un corte se quedan
-    /// fuera: la barra los enseña un momento y se recoge.
+    /// States in which the turn is still alive. A failure or an interruption
+    /// stay out: the bar shows them for a moment and withdraws.
     var isActive: Bool {
         switch self {
         case .idle, .failed, .interrupted:
@@ -113,7 +113,7 @@ extension AgentActivity.Phase {
         }
     }
 
-    /// Herramienta que se está preparando o ejecutando, si la hay.
+    /// Tool being prepared or run, if any.
     var toolName: String? {
         switch self {
         case .preparingTool(let name), .runningTool(let name):
@@ -143,7 +143,7 @@ extension AgentActivity.Phase {
         return false
     }
 
-    /// Tono con el que la barra pinta la fase.
+    /// Tone with which the bar paints the phase.
     var tone: Tone {
         switch self {
         case .waitingPermission, .waitingForm, .retrying, .compacting:
@@ -167,7 +167,7 @@ extension AgentActivity.Phase {
         case muted
     }
 
-    /// Símbolo de SF Symbols de la fase.
+    /// SF Symbols name for the phase.
     var symbol: String {
         switch self {
         case .idle:
@@ -200,11 +200,11 @@ extension AgentActivity.Phase {
     }
 }
 
-// MARK: - Texto de la fase
+// MARK: - Phase text
 
 extension AgentActivity {
-    /// Lo que la cabecera, la barra y la pestaña dicen del turno, en el idioma
-    /// de la app: la fase, no solo «running».
+    /// What the header, the bar and the tab say about the turn, in the app's
+    /// language: the phase, not just "running".
     var title: String {
         switch phase {
         case .idle:
@@ -237,10 +237,10 @@ extension AgentActivity {
     }
 }
 
-// MARK: - Paso en curso
+// MARK: - Step in progress
 
-/// Un paso que está llegando por el flujo de eventos y que el hilo todavía no
-/// trae. Se pinta encima del mensaje del servidor mientras el turno corre.
+/// A step arriving through the event stream that the thread does not carry
+/// yet. It is drawn over the server message while the turn runs.
 struct LivePart: Identifiable, Equatable {
     enum Kind: Equatable {
         case text
@@ -255,7 +255,7 @@ struct LivePart: Identifiable, Equatable {
     var status: ChatBlock.Status
     var startedAt: Date?
     var updatedAt: Date?
-    /// El flujo ya cerró la parte; lo que falte lo pondrá el hilo.
+    /// The stream already closed the part; the thread will fill in the rest.
     var isFinal: Bool = false
 
     init(
@@ -300,10 +300,10 @@ struct LivePart: Identifiable, Equatable {
     }
 }
 
-// MARK: - Cómo se enseña cada herramienta
+// MARK: - How each tool is shown
 
-/// Lo que se ve de una herramienta en una línea: el comando, la ruta o el
-/// patrón. Hay un mapa para las conocidas y un respaldo genérico.
+/// What is seen of a tool on one line: the command, the path or the pattern.
+/// There is a map for the known ones and a generic fallback.
 enum ToolPresentation {
     private static let preferred: [String: [String]] = [
         "bash": ["command"],
@@ -325,8 +325,8 @@ enum ToolPresentation {
         "command", "filePath", "path", "pattern", "query", "url", "description", "prompt"
     ]
 
-    /// El detalle de la llamada: `$ ls`, la ruta, el patrón o la URL. Si la
-    /// entrada llega a medias (JSON incompleto), se enseña tal cual.
+    /// The call's detail: `$ ls`, the path, the pattern or the URL. If the
+    /// input arrives half-written (incomplete JSON), it is shown as is.
     static func detail(tool: String, input: JSONValue?) -> String {
         guard let input else { return "" }
 
@@ -353,8 +353,8 @@ enum ToolPresentation {
         return ""
     }
 
-    /// Una entrada a medias puede traer saltos de línea; en la barra se ve una
-    /// sola línea.
+    /// A half-written input may bring line breaks; the bar shows a single
+    /// line.
     static func collapsed(_ text: String) -> String {
         text
             .split(whereSeparator: \.isNewline)
@@ -363,8 +363,8 @@ enum ToolPresentation {
             .joined(separator: " · ")
     }
 
-    /// El progreso que publica la herramienta: líneas leídas, porcentaje o un
-    /// mensaje suelto.
+    /// The progress the tool publishes: lines read, a percentage or a loose
+    /// message.
     static func progress(_ value: JSONValue?) -> String? {
         guard let value else { return nil }
         if let text = value.stringValue {
@@ -383,8 +383,8 @@ enum ToolPresentation {
         return nil
     }
 
-    /// La salida de una herramienta, sin dejarla crecer sin freno: el texto
-    /// entero está en el hilo que llega por sondeo.
+    /// A tool's output, without letting it grow unchecked: the whole text is
+    /// in the thread that arrives by polling.
     static func output(_ value: JSONValue?, limit: Int = 2_000) -> String {
         var text = value?.stringValue
             ?? value?["content"]?.stringValue
@@ -398,7 +398,7 @@ enum ToolPresentation {
         return text.count > limit ? String(text.suffix(limit)) : text
     }
 
-    /// Las últimas líneas de la salida: lo que se ve mientras el comando corre.
+    /// The last lines of the output: what is seen while the command runs.
     static func tail(_ text: String, lines: Int = 12) -> String {
         guard lines > 0 else { return "" }
         let all = text.split(separator: "\n", omittingEmptySubsequences: false)
@@ -407,10 +407,10 @@ enum ToolPresentation {
     }
 }
 
-// MARK: - Mezcla con el hilo
+// MARK: - Mixing with the thread
 
-/// Pone los pasos del flujo encima del mensaje del agente que todavía está
-/// abierto en el servidor. El hilo manda: si ya está cerrado, el flujo se tira.
+/// Puts the stream's steps over the agent message that is still open on the
+/// server. The thread rules: if it is already closed, the stream is dropped.
 enum ChatOverlay {
     static func merge(
         _ messages: [ChatMessage],
@@ -430,9 +430,10 @@ enum ChatOverlay {
             return result
         }
 
-        // El hilo todavía no trae el mensaje del turno. Se pinta lo que ya
-        // llegó por el flujo con el id del servidor, para que al aparecer el
-        // mensaje de verdad lo sustituya en su sitio y no se duplique.
+        // The thread does not carry the turn's message yet. What already
+        // arrived through the stream is drawn with the server's id, so when
+        // the real message appears it replaces it in place and is not
+        // duplicated.
         guard let messageID, !messageID.isEmpty,
               !messages.contains(where: { $0.id == messageID }),
               live.contains(where: { !$0.text.isEmpty || $0.kind == .tool })
@@ -457,7 +458,7 @@ enum ChatOverlay {
         return result
     }
 
-    /// El mensaje del agente ya está cerrado: el flujo sobra.
+    /// The agent message is already closed: the stream is superfluous.
     static func isSettled(_ messages: [ChatMessage]) -> Bool {
         guard let last = messages.last(where: { $0.role == .assistant }) else { return false }
         return last.isFinished
@@ -479,8 +480,8 @@ enum ChatOverlay {
                     continue
                 }
 
-                // El hilo y el flujo numeran las partes igual: la n-ésima del
-                // flujo es la n-ésima del mensaje.
+                // The thread and the stream number the parts the same way: the
+                // stream's n-th is the message's n-th.
                 let kind: ChatBlock.Kind = part.kind == .text ? .text : .reasoning
                 if let index = position(of: kind, n: ordinal, in: result) {
                     result[index] = combine(result[index], with: part)
@@ -504,8 +505,8 @@ enum ChatOverlay {
         return result
     }
 
-    /// El bloque del servidor con lo que sabe el flujo. Gana el cuerpo más
-    /// largo: el servidor puede llevar más texto y el flujo más herramienta.
+    /// The server block with what the stream knows. The longer body wins: the
+    /// server may carry more text and the stream more tool.
     private static func combine(_ block: ChatBlock, with part: LivePart) -> ChatBlock {
         var block = block
         if part.text.count > block.body.count {
@@ -534,10 +535,10 @@ enum ChatOverlay {
     }
 }
 
-// MARK: - Reductor
+// MARK: - Reducer
 
-/// Convierte los eventos del servidor en el estado del turno y en los pasos que
-/// están llegando. Tolera campos que falten, eventos repetidos y eventos viejos.
+/// Turns the server events into the turn's state and into the steps that are
+/// arriving. It tolerates missing fields, repeated events and old events.
 enum AgentActivityReducer {
     static func apply(
         _ event: ServerEvent,
@@ -701,8 +702,8 @@ enum AgentActivityReducer {
             activity.signals = AgentActivity.Signals()
 
         case "session.status":
-            // Respaldo, no fuente principal: solo sirve para levantar o bajar
-            // el turno cuando el resto de avisos no llega.
+            // A fallback, not the main source: it only raises or lowers the
+            // turn when the rest of the notices do not arrive.
             switch statusValue(event.payload) {
             case "running":
                 if activity.signals == AgentActivity.Signals() {
@@ -719,7 +720,7 @@ enum AgentActivityReducer {
         }
     }
 
-    // MARK: Pasos del flujo
+    // MARK: Stream steps
 
     private static func begin(thinking: Bool, in activity: inout AgentActivity) {
         activity.signals.starting = false
@@ -831,7 +832,7 @@ enum AgentActivityReducer {
         let id = toolID(sources, fallback: "")
         let chunk = rawString(sources, ["text", "delta", "input", "value"]) ?? ""
 
-        // Sin paso abierto, el nombre y la entrada llegarán con `.called`.
+        // With no open step, the name and the input will arrive with `.called`.
         guard let index = openTool(parts, id: id.isEmpty ? nil : id) else { return }
 
         parts[index].text = merge(parts[index].text, chunk)
@@ -925,7 +926,7 @@ enum AgentActivityReducer {
         }
     }
 
-    // MARK: Ayudas de lectura
+    // MARK: Reading helpers
 
     private static func sources(_ event: ServerEvent) -> [JSONValue] {
         var list: [JSONValue] = []
@@ -969,7 +970,7 @@ enum AgentActivityReducer {
         first(sources, keys)?.intValue
     }
 
-    /// El texto de un error, venga como cadena o dentro de un objeto.
+    /// An error's text, whether it comes as a string or inside an object.
     private static func message(_ value: JSONValue?) -> String {
         guard let value else { return "" }
         if let text = value.stringValue { return text }
@@ -1025,8 +1026,8 @@ enum AgentActivityReducer {
         return total > 0 ? total : nil
     }
 
-    /// Identificador de la llamada: el mismo en `input.*`, `called` y el
-    /// resultado, para que el paso se actualice en vez de duplicarse.
+    /// The call's identifier: the same in `input.*`, `called` and the result,
+    /// so the step is updated instead of duplicated.
     private static func toolID(_ sources: [JSONValue], fallback: String) -> String {
         if let id = string(
             sources,
@@ -1044,8 +1045,8 @@ enum AgentActivityReducer {
         return parts.lastIndex(where: { $0.kind == .tool && !$0.isFinal })
     }
 
-    /// Añade un trozo al texto. El servidor puede mandar incrementos o el texto
-    /// entero en cada evento, y puede repetir el mismo trozo.
+    /// Adds a chunk to the text. The server may send increments or the whole
+    /// text in every event, and it may repeat the same chunk.
     static func merge(_ existing: String, _ chunk: String) -> String {
         guard !chunk.isEmpty else { return existing }
         guard !existing.isEmpty else { return chunk }

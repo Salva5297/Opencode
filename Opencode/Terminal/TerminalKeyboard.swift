@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Modificadores del teclado propio de la terminal.
+/// Modifiers of the terminal's own keyboard.
 enum TerminalKeyboardModifier: Hashable, CaseIterable {
     case control
     case option
@@ -27,7 +27,7 @@ enum TerminalKeyboardModifier: Hashable, CaseIterable {
     }
 }
 
-/// Acción de cada tecla del teclado propio.
+/// Action of each key of the own keyboard.
 enum TerminalKeyboardCommand: Hashable {
     case chord(TerminalKeyChord)
     case modifier(TerminalKeyboardModifier)
@@ -37,7 +37,7 @@ enum TerminalKeyboardCommand: Hashable {
     case system
 }
 
-/// Una tecla del teclado propio: rótulo, peso relativo y acción.
+/// One key of the own keyboard: label, relative weight and action.
 struct TerminalKeyboardKey: Identifiable, Hashable {
     let id = UUID()
     let title: String
@@ -51,15 +51,15 @@ struct TerminalKeyboardKey: Identifiable, Hashable {
     }
 }
 
-/// Una fila del teclado propio.
+/// A row of the own keyboard.
 struct TerminalKeyboardRow: Identifiable, Hashable {
     let id = UUID()
     let height: CGFloat
     let keys: [TerminalKeyboardKey]
 }
 
-/// Disposición del teclado propio. Es la misma que se pinta en la app: una
-/// tira de funciones, la fila de modificadores y el QWERTY con símbolos.
+/// Layout of the own keyboard. It is the same one the app draws: a function
+/// strip, the modifier row and the QWERTY with symbols.
 enum TerminalKeyboardLayout {
     static let spacing: CGFloat = 4
     static let rowHeight: CGFloat = 38
@@ -114,9 +114,8 @@ enum TerminalKeyboardLayout {
     }
 }
 
-/// Aplica una tecla del teclado propio al PTY. Los modificadores armados se
-/// aplican a la siguiente tecla y se sueltan solos, como con una tecla física
-/// mantenida.
+/// Applies a key of the own keyboard to the PTY. Armed modifiers apply to the
+/// next key and are released on their own, as with a held physical key.
 @MainActor
 enum TerminalKeyboardInput {
     static func handle(
@@ -172,11 +171,11 @@ enum TerminalKeyboardInput {
     }
 }
 
-// MARK: - Vistas
+// MARK: - Views
 
-/// Barra de teclas que siempre está visible bajo la terminal: modificadores,
-/// Esc, Tab, flechas, Inicio/Fin, Re/Av Pág, F1–F12, pegar y el acceso al
-/// teclado propio completo.
+/// Key bar that is always visible under the terminal: modifiers, Esc, Tab,
+/// arrows, Home/End, Page Up/Page Down, F1–F12, paste and the way into the
+/// full own keyboard.
 struct TerminalKeyBar: View {
     let session: TerminalSession
     @Binding var armed: Set<TerminalKeyboardModifier>
@@ -280,8 +279,8 @@ struct TerminalKeyBar: View {
     }
 }
 
-/// Teclado propio completo: el QWERTY con símbolos y la fila de
-/// modificadores, para escribir sin el teclado del sistema.
+/// Full own keyboard: the QWERTY with symbols and the modifier row, to type
+/// without the system keyboard.
 struct TerminalKeyboardPanel: View {
     let session: TerminalSession
     @Binding var armed: Set<TerminalKeyboardModifier>

@@ -1,8 +1,7 @@
 import Foundation
 
-/// Un evento del stream `/api/event`. Todos los eventos de sesión llevan al
-/// menos su `sessionID` en algún nivel; el enrutado es lo que alimenta a cada
-/// pestaña de chat.
+/// An event of the `/api/event` stream. Every session event carries at least
+/// its `sessionID` at some level; routing is what feeds each chat tab.
 struct ServerEvent {
     let type: String
     let sessionID: String?
@@ -51,8 +50,8 @@ enum EventRouter {
     }
 }
 
-/// Una sola conexión SSE para toda la app. Si se cae, reintenta con espera
-/// exponencial; al reconectar el modelo resincroniza la pestaña activa.
+/// A single SSE connection for the whole app. If it drops, it retries with
+/// exponential backoff; on reconnect the model resynchronises the open tabs.
 @MainActor
 final class EventStream {
     private var task: Task<Void, Never>?

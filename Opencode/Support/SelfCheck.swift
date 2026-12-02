@@ -7,9 +7,9 @@ struct SelfCheckResult: Identifiable {
     let detail: String
 }
 
-/// Comprobaciones de la lógica pura (serialización, enrutado, teclas y
-/// parsers) que se pueden ejecutar sin servidor ni simulador. El proyecto usa
-/// un único target de app, así que viven aquí en vez de en un target de tests.
+/// Pure-logic checks (serialisation, routing, keys and parsers) that can run
+/// without a server or a simulator. The project uses a single app target, so
+/// they live here instead of in a test target.
 enum SelfCheck {
     static func run() -> [SelfCheckResult] {
         [

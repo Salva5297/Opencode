@@ -5,22 +5,22 @@ struct ChatPane: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var chat: ChatSessionModel
 
-    /// Modificadores armados en la barra del teclado del chat.
+    /// Modifiers armed on the chat's keyboard bar.
     @State private var armed: Set<TerminalKeyboardModifier> = []
 
-    /// El usuario está leyendo el final del hilo: solo entonces se le sigue.
+    /// The user is reading the end of the thread: only then is it followed.
     @State private var isNearBottom = true
-    /// Pasos llegados mientras el usuario leía más arriba.
+    /// Steps that arrived while the user was reading further up.
     @State private var pendingSteps = 0
-    /// Petición de bajar al final (toque en la barra de actividad).
+    /// Request to jump to the end (tap on the activity bar).
     @State private var scrollRequest = 0
 
     var body: some View {
         VStack(spacing: 0) {
             header
 
-            // El turno en curso se ve siempre, aunque el hilo esté desplazado
-            // arriba: la fase, la acción de ahora, el tiempo y el stop.
+            // The turn in progress is always visible, even if the thread is
+            // scrolled up: the phase, the action right now, the time and stop.
             if chat.activity.isActive {
                 OCDivider()
                 AgentActivityBar(chat: chat) {
@@ -45,9 +45,9 @@ struct ChatPane: View {
                 slashMenu
             }
         }
-        // El compositor queda siempre por encima del teclado: el campo de
-        // texto no se esconde detrás y las teclas de ⌘/⌃/⌥ se ven entre el
-        // campo y el teclado.
+        // The composer always stays above the keyboard: the text field is not
+        // hidden behind it and the ⌘/⌃/⌥ keys show between the field and the
+        // keyboard.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 configBar
@@ -108,8 +108,8 @@ struct ChatPane: View {
                             .id(message.id)
                     }
 
-                    // Mientras el agente trabaja, el hilo lo dice con un
-                    // símbolo de carga aunque todavía no haya escrito nada.
+                    // While the agent works, the thread says so with a
+                    // loading symbol even if nothing has been written yet.
                     if chat.status.isRunning {
                         ChatWorkingRow()
                     }
@@ -125,8 +125,9 @@ struct ChatPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            // Se sigue el hilo solo si el usuario está abajo: leer arriba no
-            // puede acabar con la vista arrastrada al final a cada paso.
+            // The thread is followed only if the user is at the bottom:
+            // reading further up must not end with the view dragged to the
+            // end at every step.
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height
                     - geometry.contentOffset.y
@@ -161,7 +162,7 @@ struct ChatPane: View {
         }
     }
 
-    /// Aviso de que el turno avanza mientras el usuario lee más arriba.
+    /// Notice that the turn is advancing while the user reads further up.
     private func newStepsButton(_ proxy: ScrollViewProxy) -> some View {
         Button {
             pendingSteps = 0
@@ -195,8 +196,8 @@ struct ChatPane: View {
         .accessibilityLabel(app.t("Bajar a los pasos nuevos", "Jump to the new steps"))
     }
 
-    /// Cambia con cada trozo nuevo del hilo (texto, paso o estado), no solo
-    /// cuando entra un mensaje: así la vista sigue al agente que escribe.
+    /// Changes with every new piece of the thread (text, step or state), not
+    /// only when a message comes in: so the view follows the writing agent.
     private var scrollSignature: String {
         let last = chat.messages.last
         return [
@@ -234,8 +235,8 @@ struct ChatPane: View {
         .overlay(alignment: .top) { OCDivider() }
     }
 
-    /// El agente espera una respuesta a un formulario del servidor: se dice
-    /// cuál es la pregunta para que el turno no parezca colgado.
+    /// The agent is waiting for an answer to a server form: the question is
+    /// shown so the turn does not look stuck.
     private var formBanner: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "list.bullet.rectangle")
@@ -272,12 +273,11 @@ struct ChatPane: View {
         .overlay(alignment: .top) { OCDivider() }
     }
 
-    // MARK: - Agente, modelo y potencia
+    // MARK: - Agent, model and power level
 
-    /// Fila sobre el compositor con lo que se puede elegir para la sesión:
-    /// agente, modelo y, si el modelo lo admite, su potencia (`default`,
-    /// `low`, `high`, `max`…), el contexto que se lleva y el botón de
-    /// comandos.
+    /// Row over the composer with what can be chosen for the session: agent,
+    /// model and, if the model allows it, its power level (`default`, `low`,
+    /// `high`, `max`…), the context it carries and the commands button.
     private var configBar: some View {
         HStack(spacing: 6) {
             agentMenu
@@ -456,23 +456,24 @@ struct ChatPane: View {
         )
     }
 
-    // MARK: - Contexto
+    // MARK: - Context
 
-    /// Lo que ocupa el contexto y lo que cabe: los tokens del último turno y
-    /// el tope que publica el modelo elegido.
+    /// What the context occupies and what fits in it: the last turn's tokens
+    /// and the limit the chosen model publishes.
     private var contextUsage: ChatContextUsage? {
         guard let used = chat.contextUsed else { return nil }
         return ChatContextUsage(used: used, limit: selectedModel?.contextLimit)
     }
 
-    /// `24,3k/200k`: lo usado y el total, del que se deduce lo que queda.
+    /// `24.3k/200k`: what is used and the total, from which the remainder is
+    /// deduced.
     private var contextLabel: String {
         guard let usage = contextUsage else { return "—" }
         guard let limit = usage.limit else { return ChatContextUsage.short(usage.used) }
         return "\(ChatContextUsage.short(usage.used))/\(ChatContextUsage.short(limit))"
     }
 
-    /// Se tiñe al acercarse al tope: ámbar a partir del 70 %, rojo del 90 %.
+    /// Tinted as it approaches the limit: amber from 70 %, red from 90 %.
     private var contextTint: Color {
         guard let percent = contextUsage?.percent else { return OCTheme.textSecondary }
         if percent >= 90 { return OCTheme.red }
@@ -480,7 +481,8 @@ struct ChatPane: View {
         return OCTheme.textSecondary
     }
 
-    /// El contexto, con lo usado y lo que queda, y el atajo para compactar.
+    /// The context, with what is used and what is left, and the shortcut to
+    /// compact.
     private var contextMenu: some View {
         Menu {
             let usage = contextUsage
@@ -518,10 +520,10 @@ struct ChatPane: View {
         .accessibilityLabel(app.t("Contexto de la conversación", "Conversation context"))
     }
 
-    // MARK: - Comandos de barra
+    // MARK: - Slash commands
 
-    /// Lo que el usuario escribió tras la barra, mientras no haya un espacio:
-    /// es lo que filtra la lista de comandos.
+    /// What the user typed after the slash, while there is no space: it is
+    /// what filters the command list.
     private var slashQuery: String? {
         let text = chat.draft
         guard text.hasPrefix("/") else { return nil }
@@ -532,8 +534,8 @@ struct ChatPane: View {
 
     private var slashMatches: [SlashCommand] {
         guard let query = slashQuery, !app.allCommands.isEmpty else { return [] }
-        // Los comandos propios de la app (`/compact`, `/new`) van en la lista
-        // junto a los que publica el servidor.
+        // The app's own commands (`/compact`, `/new`) go in the list next to
+        // the ones the server publishes.
         guard !query.isEmpty else { return app.allCommands }
 
         let lowered = query.lowercased()
@@ -594,9 +596,9 @@ struct ChatPane: View {
         chat.draft = "/\(command.name) "
     }
 
-    /// Barra sobre el teclado del sistema, entre el campo de texto y el
-    /// teclado, con las teclas que iOS no ofrece: ⌘, ⌃, ⌥, ⇧, esc, tab, ⌫,
-    /// ⏎ y pegar. Los modificadores se arman y se quedan marcados.
+    /// Bar over the system keyboard, between the text field and the keyboard,
+    /// with the keys iOS does not offer: ⌘, ⌃, ⌥, ⇧, esc, tab, ⌫, ⏎ and
+    /// paste. The modifiers are armed and stay marked.
     private var chatKeyBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
@@ -683,8 +685,8 @@ struct ChatPane: View {
                 .disabled(!canSend)
             }
 
-            // Las teclas que iOS no ofrece, justo entre el campo de texto y el
-            // teclado del sistema.
+            // The keys iOS does not offer, right between the text field and
+            // the system keyboard.
             chatKeyBar
 
             if let error = chat.lastError {
@@ -698,7 +700,7 @@ struct ChatPane: View {
         .background(OCTheme.canvas)
     }
 
-    /// Un comando se ejecuta en el servidor: el botón lo anuncia con `⏎`.
+    /// A command runs on the server: the button announces it with `⏎`.
     private var sendSymbol: String {
         if chat.isSending { return "hourglass" }
         if app.matchCommand(in: chat.draft) != nil { return "return" }
@@ -709,8 +711,8 @@ struct ChatPane: View {
         !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isSending
     }
 
-    /// La cabecera dice la fase del turno, no solo «running»: importa si el
-    /// agente está razonando, escribiendo o esperando un permiso.
+    /// The header says the turn's phase, not just "running": it matters
+    /// whether the agent is reasoning, writing or waiting for a permission.
     private var statusLabel: String {
         if chat.activity.isActive {
             return chat.activity.title.lowercased()
@@ -759,10 +761,10 @@ struct ChatPane: View {
     }
 }
 
-/// Un mensaje del hilo. El prompt del usuario y la respuesta del agente son
-/// bloques distintos y siempre desplegados; el proceso del agente (lo que
-/// piensa y lo que ejecuta) va en bloques que se pliegan solos al terminar y
-/// que se pueden abrir y cerrar a mano.
+/// A message of the thread. The user's prompt and the agent's answer are
+/// separate blocks and always expanded; the agent's process (what it thinks
+/// and what it runs) goes in blocks that fold on their own when done and can
+/// be opened and closed by hand.
 struct ChatMessageRow: View {
     @EnvironmentObject private var app: AppModel
     let message: ChatMessage
@@ -778,7 +780,7 @@ struct ChatMessageRow: View {
         }
     }
 
-    // MARK: - Prompt del usuario
+    // MARK: - User prompt
 
     private var userRow: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -810,7 +812,7 @@ struct ChatMessageRow: View {
         .contextMenu { copyMenu }
     }
 
-    // MARK: - Agente: proceso plegable y respuesta fija
+    // MARK: - Agent: foldable process and fixed answer
 
     private var assistantRow: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -842,13 +844,13 @@ struct ChatMessageRow: View {
         .contextMenu { copyMenu }
     }
 
-    /// La respuesta se toma del texto del mensaje y nunca de los pasos, para
-    /// que el proceso no se cuele en el bloque de la respuesta.
+    /// The answer is taken from the message's text and never from the steps,
+    /// so the process does not slip into the answer block.
     private var answerText: String {
         message.blocks.isEmpty ? message.text : message.answer
     }
 
-    // MARK: - Shell y avisos del sistema
+    // MARK: - Shell and system notices
 
     private var stepRow: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -893,22 +895,22 @@ struct ChatMessageRow: View {
     }
 }
 
-/// Un paso del agente: razonamiento, herramienta o shell. Se despliega solo
-/// mientras trabaja y se pliega al terminar; el toque manda a partir de ahí.
+/// A step of the agent: reasoning, tool or shell. It expands on its own while
+/// it works and folds when it ends; from then on the tap rules.
 struct ChatStepView: View {
     @EnvironmentObject private var app: AppModel
     let block: ChatBlock
 
-    /// Lo que eligió el usuario. `nil` sigue la regla automática: desplegado
-    /// mientras el paso trabaja o ha fallado, plegado cuando ya terminó.
+    /// What the user chose. `nil` follows the automatic rule: expanded while
+    /// the step works or has failed, folded once it ended.
     @State private var toggled: Bool?
-    /// La salida entera, a pantalla completa.
+    /// The whole output, full screen.
     @State private var showsFullBody = false
 
     private var isExpanded: Bool { toggled ?? (block.isRunning || block.isFailed) }
 
-    /// Una salida larga no se pinta entera mientras corre: se ven las últimas
-    /// líneas y el resto, en una hoja.
+    /// A long output is not drawn whole while it runs: the last lines are
+    /// shown and the rest, in a sheet.
     private var isLong: Bool { block.body.count > 900 }
 
     private var visibleBody: String {
@@ -920,8 +922,8 @@ struct ChatStepView: View {
             header
 
             if isExpanded, !block.body.isEmpty {
-                // El cuerpo no se selecciona a mano: los toques pliegan el
-                // bloque, y su texto se copia entero desde el menú.
+                // The body is not selected by hand: taps fold the block, and
+                // its text is copied whole from the menu.
                 Text(visibleBody)
                     .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.textPrimary)
@@ -960,8 +962,8 @@ struct ChatStepView: View {
             RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
                 .stroke(block.isFailed ? OCTheme.red.opacity(0.35) : OCTheme.border, lineWidth: 1)
         )
-        // Todo el bloque pliega y despliega: el encabezado, la flecha y el
-        // propio cuerpo, no solo el botón de la flecha.
+        // The whole block folds and unfolds: the header, the arrow and the
+        // body itself, not only the arrow button.
         .contentShape(
             RoundedRectangle(cornerRadius: OCTheme.radiusControl, style: .continuous)
         )
@@ -973,7 +975,7 @@ struct ChatStepView: View {
         .accessibilityHint(app.t("Pliega o despliega el bloque.", "Collapses or expands the block."))
     }
 
-    /// La salida entera del paso, sin recortes.
+    /// The step's whole output, uncut.
     private var fullBodySheet: some View {
         NavigationStack {
             ScrollView {
@@ -1075,7 +1077,7 @@ struct ChatStepView: View {
         }
     }
 
-    /// Primera línea del paso, para reconocerlo con el bloque plegado.
+    /// First line of the step, to recognise it with the block folded.
     private var preview: String? {
         guard let line = block.body.split(separator: "\n").first else { return nil }
         let text = line.trimmingCharacters(in: .whitespaces)
@@ -1083,13 +1085,13 @@ struct ChatStepView: View {
     }
 }
 
-/// La respuesta del agente. Va aparte del proceso, siempre desplegada y sin
-/// control de plegado: nunca deja de verse.
+/// The agent's answer. It goes apart from the process, always expanded and
+/// with no folding control: it never stops being visible.
 struct ChatAnswerBlock: View {
     @EnvironmentObject private var app: AppModel
     let text: String
-    /// La respuesta ya está cerrada: su Markdown se puede interpretar. Mientras
-    /// el agente escribe se pinta el texto tal cual, que es lo que cambia.
+    /// The answer is already closed: its Markdown can be interpreted. While
+    /// the agent writes, the text is drawn as is, and that is what changes.
     var isFinished: Bool = true
 
     var body: some View {
@@ -1118,8 +1120,8 @@ struct ChatAnswerBlock: View {
     }
 }
 
-/// La respuesta interpretada como Markdown. Se analiza una vez por texto: el
-/// hilo se sondea cada 1,5 s y no se puede volver a trocear en cada refresco.
+/// The answer interpreted as Markdown. It is analysed once per text: the
+/// thread is polled every 1.5 s and cannot be re-split on every refresh.
 private struct ChatAnswerMarkdown: View {
     let text: String
 
@@ -1146,8 +1148,8 @@ private struct ChatAnswerMarkdown: View {
     }
 }
 
-/// Fila mientras el agente trabaja: el símbolo de carga que dice que el hilo
-/// sigue vivo aunque todavía no haya un paso que enseñar.
+/// Row shown while the agent works: the loading symbol that says the thread is
+/// still alive even if there is no step to show yet.
 struct ChatWorkingRow: View {
     @EnvironmentObject private var app: AppModel
 

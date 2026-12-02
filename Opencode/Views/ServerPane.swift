@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Sección del servidor: conexión, servidores guardados y accesos rápidos.
-/// Vive en la pestaña nativa, así que en el iPhone Duo el sistema la coloca en
-/// el rail lateral junto a las demás.
+/// Server section: connection, saved servers and quick actions. It lives in the
+/// native tab, so on the iPhone Duo the system places it in the side rail with
+/// the others.
 struct ServerPane: View {
     @EnvironmentObject private var model: AppModel
 

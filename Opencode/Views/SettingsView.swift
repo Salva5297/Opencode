@@ -4,7 +4,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
-    /// Dentro de la pestaña nativa no hay hoja que cerrar.
+    /// Inside the native tab there is no sheet to close.
     var embedded = false
 
     @State private var draft = ConnectionSettings()
@@ -337,7 +337,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Aplica solo la raíz del árbol, sin reconectar la sesión.
+    /// Applies only the tree's root, without reconnecting the session.
     private func applyFilesRoot() {
         model.setFilesRoot(draft.filesDirectory)
         saveMessage = "Raíz del árbol de archivos actualizada."

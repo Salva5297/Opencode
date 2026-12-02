@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Una línea del visor: su número, el texto ya resaltado y el texto plano.
+/// A viewer line: its number, the highlighted text and the plain text.
 struct DocumentLine: Identifiable, Hashable {
     let id: Int
     let number: String
@@ -8,12 +8,12 @@ struct DocumentLine: Identifiable, Hashable {
     let plain: String
 }
 
-/// Un fichero del servidor cargado en una pestaña propia.
+/// A server file loaded into its own tab.
 ///
-/// El fichero se trocea en líneas y se resalta una sola vez por carga, fuera
-/// del hilo principal. La vista pinta solo las líneas visibles, así que un
-/// README de 2.000 líneas se abre al momento en vez de intentar maquetar un
-/// `Text` gigante que deja la pestaña en blanco o colgada.
+/// The file is split into lines and highlighted once per load, off the main
+/// thread. The view draws only the visible lines, so a 2,000-line README opens
+/// instantly instead of trying to lay out a huge `Text` that leaves the tab
+/// blank or stuck.
 @MainActor
 final class FileDocument: ObservableObject {
     let path: String
@@ -27,15 +27,15 @@ final class FileDocument: ObservableObject {
     @Published private(set) var lineCount = 0
     @Published private(set) var truncated = false
     @Published private(set) var gutterWidth: CGFloat = 26
-    /// `true` si las líneas llevan resaltado de sintaxis (no solo texto plano).
+    /// `true` if the lines carry syntax highlighting (not just plain text).
     @Published private(set) var highlighted = false
     @Published private(set) var loadSeconds: Double?
 
     private var isLoaded = false
     private var generation = 0
 
-    /// Por encima de estos límites se recorta: una lista enorme con resaltado
-    /// tarda y no aporta nada en una pantalla de móvil.
+    /// Beyond these limits the text is trimmed: a huge list with highlighting
+    /// takes long and adds nothing on a phone screen.
     static let maxLines = 20_000
     static let maxHighlightLines = 6_000
 
@@ -53,7 +53,7 @@ final class FileDocument: ObservableObject {
         SyntaxHighlighter.isMarkdown(path)
     }
 
-    /// Nombre de fichero sin carpeta, para la cabecera.
+    /// File name without the folder, for the header.
     var fileName: String { title }
 
     func load(client: OpenCodeClient?) async {
@@ -98,7 +98,7 @@ final class FileDocument: ObservableObject {
         await load(client: client)
     }
 
-    // MARK: - Preparación
+    // MARK: - Preparation
 
     private func prepare(_ value: String, generation: Int) async {
         let all = value.components(separatedBy: "\n")

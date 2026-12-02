@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Dice si el iPhone está dentro de una red de Tailscale y permite volver a
-/// comprobarlo. Con Tailscale activo, el servidor se alcanza sin usuario ni
-/// contraseña: la VPN ya cifra y autentica la conexión.
+/// Says whether the iPhone is inside a Tailscale network and lets you check
+/// again. With Tailscale on, the server is reachable without user or password:
+/// the VPN already encrypts and authenticates the connection.
 struct TailscaleStatusRow: View {
     @State private var report = TailscaleStatus.current()
 

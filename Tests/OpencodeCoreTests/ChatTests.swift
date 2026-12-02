@@ -113,8 +113,8 @@ final class ChatMessageParserTests: XCTestCase {
     }
 
     func testPromptComesBeforeTheAnswerWhenTimesMatch() {
-        // El servidor puede devolver la respuesta pegada a la misma hora que el
-        // prompt; el hilo se ordena por hora y, si coincide, el prompt va antes.
+        // The server may return the answer glued to the same time as the prompt;
+        // prompt; the thread is sorted by time and, if they match, the prompt goes first.
         let messages = ChatMessageParser.messages(from: [
             Fixture.json(#"{"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2000}}"#),
             Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":2000}}"#)

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Modelo de chat que ofrece el servidor. `variants` son las potencias con las
-/// que se puede usar (por ejemplo `low`, `high` o `max`); el servidor puede no
-/// ofrecer ninguna.
+/// Chat model offered by the server. `variants` are the power levels it can
+/// be used with (for example `low`, `high` or `max`); the server may offer
+/// none.
 struct ModelInfo: Identifiable, Hashable {
     var id: String
     var modelID: String
@@ -11,8 +11,8 @@ struct ModelInfo: Identifiable, Hashable {
     var variants: [String]
     var status: String
     var enabled: Bool
-    /// Tokens que caben en el contexto del modelo. El servidor no siempre lo
-    /// publica: sin él, la cabecera del chat enseña los tokens usados solos.
+    /// Tokens that fit in the model's context. The server does not always
+    /// publish it: without it, the chat header shows the used tokens alone.
     var contextLimit: Int?
 
     var isAvailable: Bool {
@@ -45,7 +45,7 @@ struct ModelInfo: Identifiable, Hashable {
     }
 }
 
-/// Referencia a un modelo concreto, que es lo que guarda la sesión del servidor.
+/// Reference to a specific model, which is what the server session stores.
 struct ModelRef: Hashable {
     var id: String
     var providerID: String
@@ -82,7 +82,7 @@ struct ModelRef: Hashable {
     }
 }
 
-/// Agente del servidor: `build`, `plan` y los que añada el usuario.
+/// Server agent: `build`, `plan` and any the user adds.
 struct AgentInfo: Identifiable, Hashable {
     var id: String
     var name: String
@@ -90,7 +90,7 @@ struct AgentInfo: Identifiable, Hashable {
     var mode: String
     var hidden: Bool
 
-    /// Los subagentes no se pueden elegir para una sesión desde la app.
+    /// Subagents cannot be chosen for a session from the app.
     var isSelectable: Bool {
         !hidden && mode != "subagent"
     }
@@ -112,8 +112,8 @@ struct AgentInfo: Identifiable, Hashable {
     }
 }
 
-/// Comando de barra que publica el servidor (`/init`, `/compact`, los del
-/// proyecto…). La app los enseña en un desplegable y los ejecuta con
+/// Slash command published by the server (`/init`, `/compact`, the project's
+/// own…). The app shows them in a dropdown and runs them with
 /// `POST /api/session/{id}/command`.
 struct SlashCommand: Identifiable, Hashable {
     var name: String
@@ -139,7 +139,7 @@ struct SlashCommand: Identifiable, Hashable {
         )
     }
 
-    /// El comando que empieza el texto del compositor (`/init …`), si lo hay.
+    /// The command the composer text starts with (`/init …`), if any.
     static func match(draft: String, commands: [SlashCommand]) -> SlashCommand? {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
@@ -153,7 +153,7 @@ struct SlashCommand: Identifiable, Hashable {
     }
 }
 
-/// Lo que una sesión tiene elegido ahora mismo en el servidor.
+/// What a session has selected right now on the server.
 struct SessionSelection: Hashable {
     var agent: String?
     var model: ModelRef?

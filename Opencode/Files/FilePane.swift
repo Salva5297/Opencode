@@ -1,14 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Visor de un fichero del servidor. Pinta el texto por líneas (solo las
-/// visibles) con números, resaltado de sintaxis y, en los Markdown, una vista
-/// previa renderizada que hace el documento legible sin salir de la app.
+/// Viewer of a server file. It draws the text by lines (only the visible ones)
+/// with numbers, syntax highlighting and, for Markdown, a rendered preview that
+/// makes the document readable without leaving the app.
 struct FilePane: View {
     @EnvironmentObject private var model: AppModel
 
-    // Sin `@ObservedObject` la pestaña no se enteraba de cuándo terminaba la
-    // carga y había que cambiar de pestaña y volver para ver el fichero.
+    // Without `@ObservedObject` the tab did not notice when the load finished
+    // and you had to switch tab and come back to see the file.
     @ObservedObject var document: FileDocument
 
     @State private var showPreview: Bool
@@ -35,7 +35,7 @@ struct FilePane: View {
         }
     }
 
-    // MARK: - Cabecera
+    // MARK: - Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -103,7 +103,7 @@ struct FilePane: View {
         .background(OCTheme.canvas)
     }
 
-    // MARK: - Contenido
+    // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
@@ -122,8 +122,8 @@ struct FilePane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if document.lines.isEmpty, document.lineCount > 0 {
-                    // El resaltado se calcula fuera del hilo principal; con
-                    // ficheros grandes esto evita una pestaña en blanco.
+                    // Highlighting is computed off the main thread; with big
+                    // files this avoids a blank tab.
                     ProgressView()
                         .tint(OCTheme.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 180)

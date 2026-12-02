@@ -1,8 +1,8 @@
 import Foundation
 
-/// Estado de la pestaña que se persiste en el dispositivo. Cada servidor tiene
-/// su propio espacio de trabajo. El estado real de cada sesión, terminal o
-/// página vive en el servidor o en su propio objeto.
+/// Tab state persisted on the device. Each server has its own workspace. The
+/// real state of each session, terminal or page lives on the server or in its
+/// own object.
 struct WorkspaceState: Codable {
     var tabs: [TabItem] = []
     var activeTabID: UUID?
@@ -11,7 +11,7 @@ struct WorkspaceState: Codable {
 }
 
 enum WorkspaceStorage {
-    /// Clave de la versión anterior, cuando solo había un servidor.
+    /// Key of the previous version, when there was only one server.
     private static let legacyKey = "opencode.workspace.v1"
 
     static func key(for serverID: UUID?) -> String {

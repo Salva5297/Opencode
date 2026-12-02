@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Árbol de ficheros del servidor. Muestra lo que el proceso de OpenCode puede
-/// leer, desde la raíz del sistema o desde la carpeta fijada en Ajustes, y abre
-/// cada fichero en una pestaña de código de la sección Sesión.
+/// File tree of the server. It shows what the OpenCode process can read, from the
+/// system root or from the folder set in Settings, and opens each file in a code
+/// tab of the Session section.
 ///
-/// El árbol se carga por niveles: solo se piden los hijos de las carpetas que
-/// se abren, y se guardan para no repetir la petición al plegar y desplegar.
+/// The tree loads level by level: only the children of folders that are opened
+/// are requested, and they are cached so folding and unfolding does not repeat
+/// the request.
 struct FilesPane: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var tree = FilesTreeModel()
@@ -62,8 +63,8 @@ struct FilesPane: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .task {
-                // La raíz se lee de los ajustes del servidor al abrir la
-                // sección; después el árbol conserva lo que haya cargado.
+                // The root is read from the server settings when the section
+                // opens; after that the tree keeps whatever it has loaded.
                 await tree.configure(root: root, client: model.client)
             }
             .onChange(of: model.activeServerID) { _, _ in
@@ -272,7 +273,7 @@ struct FilesPane: View {
         .padding(24)
     }
 
-    /// La carpeta de la sesión activa, relativa a la raíz, si cuelga de ella.
+    /// The active session's folder, relative to the root, if it hangs below it.
     private var sessionFolderKey: String? {
         let raw = model.filesDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }

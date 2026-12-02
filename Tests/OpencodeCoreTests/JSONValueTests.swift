@@ -35,7 +35,7 @@ final class JSONValueTests: XCTestCase {
     }
 
     func testNumbersAreNotDecodedAsBool() {
-        // `1` tiene que llegar como número, no como booleano.
+        // `1` must arrive as a number, not as a boolean.
         XCTAssertEqual(Fixture.json("1"), .number(1))
     }
 

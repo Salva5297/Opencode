@@ -33,9 +33,8 @@ enum OpenCodeClientError: LocalizedError {
     }
 }
 
-/// Cliente de la API v2 de OpenCode. Todas las peticiones de la app pasan por
-/// aquí: las pestañas nunca guardan secretos ni hablan con el servidor por su
-/// cuenta.
+/// OpenCode v2 API client. All of the app's requests go through here: tabs
+/// never store secrets or talk to the server on their own.
 struct OpenCodeClient {
     let baseURL: URL
     let username: String
@@ -49,7 +48,7 @@ struct OpenCodeClient {
         self.password = password
     }
 
-    // MARK: - Peticiones
+    // MARK: - Requests
 
     private func makeURL(path: String, query: [URLQueryItem] = []) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
@@ -133,7 +132,7 @@ struct OpenCodeClient {
         return [URLQueryItem(name: "location[directory]", value: value)]
     }
 
-    // MARK: - Servidor
+    // MARK: - Server
 
     func serverInfo() async throws -> JSONValue {
         guard let request = makeRequest("GET", path: "/api/info") else {
@@ -145,14 +144,14 @@ struct OpenCodeClient {
             return value
         }
 
-        // Los servidores nuevos no tienen /api/info: responden 200 con la web
-        // del servidor, que no es JSON. /api/health sí existe y confirma que se
-        // llega al servidor.
+        // New servers have no /api/info: they answer 200 with the server's
+        // web page, which is not JSON. /api/health does exist and confirms
+        // the server is reachable.
         return try await health()
     }
 
-    /// Estado mínimo del servidor, presente también en las versiones que ya no
-    /// publican /api/info.
+    /// Minimal server status, present also in versions that no longer
+    /// publish /api/info.
     func health() async throws -> JSONValue {
         guard let request = makeRequest("GET", path: "/api/health") else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -160,7 +159,7 @@ struct OpenCodeClient {
         return try decodeJSON(try await send(request))
     }
 
-    /// Carpeta de trabajo del propio servidor, la ubicación por defecto.
+    /// The server's own working folder, the default location.
     func defaultDirectory() async throws -> String? {
         guard let request = makeRequest("GET", path: "/api/location") else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -172,7 +171,7 @@ struct OpenCodeClient {
         return directory?.isEmpty == false ? directory : nil
     }
 
-    // MARK: - Sesiones
+    // MARK: - Sessions
 
     func createSession(
         title: String?,
@@ -219,7 +218,7 @@ struct OpenCodeClient {
         return session
     }
 
-    /// Sesiones que ya existen en el servidor, para reabrirlas desde la app.
+    /// Sessions that already exist on the server, to reopen them from the app.
     func sessions() async throws -> [ServerSession] {
         guard let request = makeRequest("GET", path: "/api/session") else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -230,7 +229,7 @@ struct OpenCodeClient {
         return values.compactMap { ServerSession.parse($0) }
     }
 
-    /// Borra una sesión del servidor (y sus sesiones hijas).
+    /// Deletes a server session (and its child sessions).
     func deleteSession(id: String) async throws {
         let path = "/api/session/\(escaped(id))"
         guard let request = makeRequest("DELETE", path: path) else {
@@ -239,9 +238,8 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    /// Cambia el título de una sesión en el servidor. Los servidores que no
-    /// conocen la ruta responden 404/405: la pestaña conserva igualmente el
-    /// nombre que eligió el usuario.
+    /// Changes a session's title on the server. Servers that do not know the
+    /// route answer 404/405: the tab still keeps the name the user chose.
     func renameSession(id: String, title: String) async throws {
         let path = "/api/session/\(escaped(id))"
         let data = try JSONValue.data(from: ["title": title])
@@ -295,8 +293,8 @@ struct OpenCodeClient {
 
     func replyPermission(sessionID: String, requestID: String, reply: String) async throws {
         let path = "/api/session/\(escaped(sessionID))/permission/\(escaped(requestID))/reply"
-        // El servidor espera `decision` (`once`, `always` o `reject`); con
-        // `reply` respondía 400 y la tarjeta de permiso no se cerraba nunca.
+        // The server expects `decision` (`once`, `always` or `reject`); with
+        // `reply` it answered 400 and the permission card never closed.
         let data = try JSONValue.data(from: ["decision": reply])
         guard let request = makeRequest("POST", path: path, body: data) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -304,9 +302,9 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    // MARK: - Catálogo del servidor
+    // MARK: - Server catalogue
 
-    /// Modelos de chat disponibles en la ubicación.
+    /// Chat models available at the location.
     func models(directory: String) async throws -> [ModelInfo] {
         guard let request = makeRequest("GET", path: "/api/model", query: locationItems(directory)) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -317,7 +315,7 @@ struct OpenCodeClient {
         return values.compactMap(ModelInfo.parse)
     }
 
-    /// Agentes que se pueden elegir para una sesión.
+    /// Agents that can be chosen for a session.
     func agents(directory: String) async throws -> [AgentInfo] {
         guard let request = makeRequest("GET", path: "/api/agent", query: locationItems(directory)) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -328,7 +326,7 @@ struct OpenCodeClient {
         return values.compactMap(AgentInfo.parse)
     }
 
-    /// Comandos de barra registrados en la ubicación, con su descripción.
+    /// Slash commands registered at the location, with their description.
     func commands(directory: String) async throws -> [SlashCommand] {
         guard let request = makeRequest("GET", path: "/api/command", query: locationItems(directory)) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -339,7 +337,7 @@ struct OpenCodeClient {
         return values.compactMap(SlashCommand.parse)
     }
 
-    /// Cambia el modelo (y su potencia) de los siguientes turnos de la sesión.
+    /// Changes the model (and its power level) for the session's next turns.
     func switchModel(sessionID: String, model: ModelRef) async throws {
         let path = "/api/session/\(escaped(sessionID))/model"
         let data = try JSONValue.data(from: ["model": model.payload])
@@ -349,7 +347,7 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    /// Cambia el agente de los siguientes turnos de la sesión.
+    /// Changes the agent for the session's next turns.
     func switchAgent(sessionID: String, agent: String) async throws {
         let path = "/api/session/\(escaped(sessionID))/agent"
         let data = try JSONValue.data(from: ["agent": agent])
@@ -359,8 +357,8 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    /// Compacta la conversación de la sesión. Es un comando de OpenCode que no
-    /// aparece en `/api/command`: tiene su propio endpoint.
+    /// Compacts the session's conversation. It is an OpenCode command that
+    /// does not appear in `/api/command`: it has its own endpoint.
     func compactSession(sessionID: String) async throws {
         let path = "/api/session/\(escaped(sessionID))/compact"
         let data = try JSONValue.data(from: Self.compactPayload())
@@ -370,17 +368,17 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    /// Cuerpo de `POST /api/session/{id}/compact`. El esquema solo admite `id`
-    /// y `delivery` (`additionalProperties: false`): con un `steer` booleano,
-    /// que era lo que mandaba la app, el servidor respondía 400 y `/compact` no
-    /// llegaba nunca. `steer` resume antes del siguiente paso del agente, que es
-    /// lo que se espera al pedirlo a mano.
+    /// Body of `POST /api/session/{id}/compact`. The schema only allows `id`
+    /// and `delivery` (`additionalProperties: false`): with a boolean `steer`,
+    /// which is what the app used to send, the server answered 400 and
+    /// `/compact` never went through. `steer` summarizes before the agent's
+    /// next step, which is what is expected when asking for it by hand.
     static func compactPayload() -> [String: Any] {
         ["delivery": "steer"]
     }
 
-    /// Ejecuta un comando de barra del servidor. `text` es la línea completa
-    /// que escribió el usuario, con sus argumentos.
+    /// Runs a server slash command. `text` is the full line the user typed,
+    /// with its arguments.
     func runCommand(sessionID: String, name: String, text: String) async throws {
         let path = "/api/session/\(escaped(sessionID))/command"
         let data = try JSONValue.data(from: ["name": name, "text": text])
@@ -390,7 +388,7 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    // MARK: - Terminales
+    // MARK: - Terminals
 
     func listPTYs(directory: String) async throws -> [PtyInfo] {
         let trimmed = directory.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -398,7 +396,7 @@ struct OpenCodeClient {
         do {
             return try await listPTYsRequest(directory: trimmed)
         } catch {
-            // Una carpeta que el servidor no puede abrir hace que responda 500.
+            // A folder the server cannot open makes it answer 500.
             guard !trimmed.isEmpty, let clientError = error as? OpenCodeClientError,
                   case .http(let code, _) = clientError, code >= 400
             else {
@@ -434,10 +432,10 @@ struct OpenCodeClient {
         do {
             return try await createPTYRequest(directory: trimmed, title: title)
         } catch {
-            // El servidor responde 500 cuando la carpeta de la ubicación no
-            // existe en su máquina (por ejemplo, una ruta guardada en otro
-            // ordenador). Se reintenta sin ubicación: la terminal se abre en el
-            // directorio del servidor y la pestaña usa el `cwd` que devuelve.
+            // The server answers 500 when the location's folder does not
+            // exist on its machine (for example, a path saved on another
+            // computer). It is retried without a location: the terminal opens
+            // in the server's directory and the tab uses the `cwd` it returns.
             guard !trimmed.isEmpty, let clientError = error as? OpenCodeClientError,
                   case .http(let code, _) = clientError, code >= 400
             else {
@@ -493,10 +491,10 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    // MARK: - Archivos
+    // MARK: - Files
 
-    /// Hijos directos de un directorio de la ubicación. `path` vacío lista la
-    /// raíz de la ubicación (el directorio de la sesión).
+    /// Direct children of a location's directory. An empty `path` lists the
+    /// location's root (the session's directory).
     func listFiles(path: String, directory: String) async throws -> [FileEntry] {
         var query = locationItems(directory)
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -513,7 +511,7 @@ struct OpenCodeClient {
         return values.compactMap(FileEntry.parse)
     }
 
-    /// Contenido de un fichero relativo a la ubicación.
+    /// Content of a file relative to the location.
     func readFile(path: String, directory: String) async throws -> String {
         let encoded = escapedPath(path)
         guard let request = makeRequest(
@@ -531,7 +529,7 @@ struct OpenCodeClient {
         return text
     }
 
-    /// Codifica cada segmento de la ruta sin tocar las barras.
+    /// Encodes each path segment without touching the slashes.
     private func escapedPath(_ path: String) -> String {
         let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return trimmed
@@ -542,18 +540,18 @@ struct OpenCodeClient {
             .joined(separator: "/")
     }
 
-    /// Ticket de un solo uso para abrir el WebSocket del PTY. Los servidores
-    /// nuevos lo exigen (403 sin él); los antiguos no tienen la ruta y se
-    /// devuelve `nil` para conectar sin ticket.
+    /// Single-use ticket to open the PTY WebSocket. New servers require it
+    /// (403 without it); old ones lack the route and `nil` is returned to
+    /// connect without a ticket.
     func ptyConnectTicket(id: String, directory: String) async -> String? {
         let path = "/api/pty/\(escaped(id))/connect-token"
         guard var request = makeRequest("POST", path: path, query: locationItems(directory)) else {
             return nil
         }
 
-        // El servidor exige esta cabecera para distinguir la petición de la app
-        // de la de un navegador; sin ella responde 403 y la conexión va sin
-        // ticket, algo que las versiones nuevas no aceptan.
+        // The server requires this header to tell the app's request from a
+        // browser's; without it it answers 403 and the connection goes
+        // without a ticket, which new versions do not accept.
         request.setValue("1", forHTTPHeaderField: "x-opencode-ticket")
 
         do {
@@ -576,11 +574,11 @@ struct OpenCodeClient {
         return webSocketRequest(path: "/api/pty/\(escaped(id))/connect", query: query)
     }
 
-    // MARK: - Terminales persistentes
+    // MARK: - Persistent terminals
 
-    /// Terminal interactiva de OpenCode 2.2: vive en el servidor dentro de una
-    /// sesión y se abre por su propio WebSocket. Es la que funciona cuando
-    /// `POST /api/pty` responde 500 (el PTY clásico está roto en 2.2).
+    /// OpenCode 2.2's interactive terminal: it lives on the server inside a
+    /// session and is opened over its own WebSocket. It is the one that works
+    /// when `POST /api/pty` answers 500 (the classic PTY is broken in 2.2).
     func createPersistentPTY(
         sessionID: String,
         directory: String,
@@ -614,7 +612,7 @@ struct OpenCodeClient {
         return pty
     }
 
-    /// Terminales persistentes que siguen vivas en una sesión del servidor.
+    /// Persistent terminals still alive in a server session.
     func persistentPTYs(sessionID: String) async throws -> [PtyInfo] {
         let path = "/api/experimental/session/\(escaped(sessionID))/terminal"
         guard let request = makeRequest("GET", path: path) else {
@@ -656,8 +654,8 @@ struct OpenCodeClient {
         _ = try await send(request)
     }
 
-    /// Ticket de un solo uso para el WebSocket persistente. El servidor exige
-    /// la cabecera `x-opencode-ticket`; sin ella responde 403.
+    /// Single-use ticket for the persistent WebSocket. The server requires the
+    /// `x-opencode-ticket` header; without it it answers 403.
     func persistentPTYTicket(id: String) async -> String? {
         let path = "/api/experimental/persistent-pty/\(escaped(id))/connect-token"
         guard var request = makeRequest("POST", path: path) else { return nil }
@@ -690,7 +688,7 @@ struct OpenCodeClient {
         )
     }
 
-    /// URL `ws(s)://` de un endpoint del servidor, con su autenticación básica.
+    /// `ws(s)://` URL of a server endpoint, with its basic authentication.
     private func webSocketRequest(path: String, query: [URLQueryItem]) -> URLRequest? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             return nil
@@ -721,7 +719,7 @@ struct OpenCodeClient {
         return request
     }
 
-    // MARK: - Eventos
+    // MARK: - Events
 
     func eventStreamRequest(types: [String]) -> URLRequest? {
         var query: [URLQueryItem] = []
@@ -737,7 +735,7 @@ struct OpenCodeClient {
         return request
     }
 
-    // MARK: - Utilidades
+    // MARK: - Utilities
 
     private func escaped(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Frame de control de un PTY persistente (`/api/experimental/persistent-pty`).
-/// En ese WebSocket los bytes de la terminal viajan en frames binarios y los
-/// avisos del servidor (conexión, salida del proceso) como texto JSON.
+/// Control frame of a persistent PTY (`/api/experimental/persistent-pty`).
+/// On that WebSocket the terminal's bytes travel in binary frames and the
+/// server's notices (connection, process exit) as JSON text.
 enum PtyControl: Equatable {
     case attached(info: PtyInfo?, endOffset: Int?)
     case exited(Int?)
@@ -32,12 +32,12 @@ enum PtyControl: Equatable {
     }
 }
 
-/// WebSocket de una PTY. Hay dos protocolos:
+/// WebSocket of a PTY. There are two protocols:
 ///
-/// - **clásico** (`/api/pty/{id}/connect`): el texto son los bytes de la
-///   terminal y un frame `0x00` + JSON lleva el `cursor`.
-/// - **persistente** (`/api/experimental/persistent-pty/{id}/connect`): los
-///   bytes llegan en frames binarios y el texto son frames de control JSON.
+/// - **classic** (`/api/pty/{id}/connect`): the text is the terminal's bytes
+///   and a `0x00` + JSON frame carries the `cursor`.
+/// - **persistent** (`/api/experimental/persistent-pty/{id}/connect`): the
+///   bytes arrive in binary frames and the text is JSON control frames.
 @MainActor
 final class PtySocket {
     enum Mode {
@@ -62,8 +62,8 @@ final class PtySocket {
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
-        // La cookie del enlace de conexión vive en el almacén compartido: el
-        // WebSocket la necesita para no recibir un 401/403.
+        // The connect link's cookie lives in the shared store: the WebSocket
+        // needs it so it does not get a 401/403.
         configuration.httpCookieStorage = HTTPCookieStorage.shared
         configuration.httpShouldSetCookies = true
         self.session = URLSession(configuration: configuration)
@@ -76,8 +76,8 @@ final class PtySocket {
         self.task = task
         task.resume()
 
-        // Un ping confirma que el WebSocket está realmente abierto: resume()
-        // no basta, porque un 403 del ticket también "arranca" la tarea.
+        // A ping confirms the WebSocket is really open: resume() is not
+        // enough, because a 403 on the ticket also "starts" the task.
         task.sendPing { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }

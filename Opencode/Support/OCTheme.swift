@@ -1,39 +1,39 @@
 import SwiftUI
 
-/// Identidad visual tomada de la web de OpenCode v2: lienzo casi negro,
-/// una sola tipografía monoespaciada, reglas de 1 px en vez de sombras,
-/// esquinas casi rectas y un acento azul usado con moderación.
+/// Visual identity taken from OpenCode v2's site: near-black canvas, a single
+/// monospaced typeface, 1 px rules instead of shadows, almost square corners
+/// and one blue accent used sparingly.
 enum OCTheme {
-    // Superficies (escala neutral del sitio)
+    // Surfaces (the site's neutral scale)
     static let canvas = Color(hex: 0x0A0A0A)
     static let surface = Color(hex: 0x121212)
     static let surfaceRaised = Color(hex: 0x171717)
     static let surfaceButton = Color(hex: 0x1F1F1F)
     static let chip = Color(hex: 0x262626)
 
-    // Texto
+    // Text
     static let textBright = Color(hex: 0xFAFAFA)
     static let textPrimary = Color(hex: 0xEDEDED)
     static let textSecondary = Color(hex: 0xA3A3A3)
     static let textMuted = Color(hex: 0x737373)
     static let textFaint = Color(hex: 0x525252)
 
-    // Bordes
+    // Borders
     static let border = Color(hex: 0x262626)
     static let borderSoft = Color(hex: 0x1F1F1F)
 
-    // Acentos funcionales
+    // Functional accents
     static let accent = Color(hex: 0x3B82F6)
     static let amber = Color(hex: 0xC9A227)
     static let green = Color(hex: 0x22C55E)
     static let red = Color(hex: 0xEF4444)
 
-    // Radios
+    // Radii
     static let radiusChip: CGFloat = 3
     static let radiusControl: CGFloat = 4
     static let radiusPanel: CGFloat = 6
 
-    // Tipografía: todo el UI del sitio es monoespaciado
+    // Typography: all of the site's UI is monospaced
     static func mono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
@@ -49,9 +49,9 @@ extension Color {
     }
 }
 
-// MARK: - Componentes compartidos
+// MARK: - Shared components
 
-/// Etiqueta superior en mayúsculas con tracking, como en la web.
+/// Uppercase label with tracking, as on the site.
 struct OCEyebrow: View {
     let text: String
 
@@ -64,7 +64,7 @@ struct OCEyebrow: View {
     }
 }
 
-/// El glifo de OpenCode: un rectángulo contorneado con la mitad inferior maciza.
+/// OpenCode's glyph: an outlined rectangle with a solid lower half.
 struct OCMark: View {
     var size: CGFloat = 15
 
@@ -155,8 +155,8 @@ struct OCGhostButtonStyle: ButtonStyle {
     }
 }
 
-/// Pantalla de ajustes con la misma retícula de la web: secciones con
-/// etiqueta en mayúsculas y paneles con borde.
+/// Settings screen with the site's same grid: sections with an uppercase label
+/// and panels with a border.
 struct OCFormSection<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
@@ -182,7 +182,7 @@ struct OCFormSection<Content: View>: View {
     }
 }
 
-/// Campo de texto del sitio: relleno #171717, radio 4, sin borde.
+/// The site's text field: #171717 fill, radius 4, no border.
 struct OCTextField: View {
     let placeholder: String
     @Binding var text: String

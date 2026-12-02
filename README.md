@@ -1,461 +1,448 @@
-# OpenCode para iOS
+# OpenCode for iOS
 
-Cliente iOS para un servidor **OpenCode v2** en la red local o por VPN. Organiza el
-trabajo en pestañas: cada pestaña es un chat con el agente, una terminal real del
-servidor o un navegador web. La interfaz sigue el sistema visual de la web de
-OpenCode: lienzo casi negro (`#0A0A0A`), una sola tipografía monoespaciada,
-reglas de 1 px en vez de sombras, esquinas de 2–6 px y un único acento azul usado
-con moderación. El icono es el avatar oficial de OpenCode.
+iOS client for an **OpenCode v2** server on the local network or over a VPN. It
+organises the work in tabs: each tab is a chat with the agent, a real terminal on
+the server or a web browser. The interface follows OpenCode's web visual system:
+near-black canvas (`#0A0A0A`), a single monospaced typeface, 1 px rules instead
+of shadows, 2–6 px corners and one blue accent used sparingly. The icon is
+OpenCode's official avatar.
 
-## Vistas
+## Screens
 
-| Chat | Terminal | Navegador |
+| Chat | Terminal | Browser |
 | --- | --- | --- |
-| ![Pestaña de chat](Docs/screenshots/chat.svg) | ![Pestaña de terminal](Docs/screenshots/terminal.svg) | ![Pestaña de navegador](Docs/screenshots/browser.svg) |
+| ![Chat tab](Docs/screenshots/chat.svg) | ![Terminal tab](Docs/screenshots/terminal.svg) | ![Browser tab](Docs/screenshots/browser.svg) |
 
-> Estas imágenes son las vistas de la interfaz incluidas en el repositorio y
-> reproducen el diseño implementado. La app se compila y se ejecuta en el
-> simulador desde este chat o en tu iPhone con el enlace de instalación.
+> These images are the interface views included in the repository and reproduce
+> the implemented design. The app is built and runs in the simulator from this
+> chat or on your iPhone with the install link.
 >
-> Las pantallas de emparejamiento y sesiones son representaciones del diseño,
-> no capturas del dispositivo.
+> The pairing and sessions screens are representations of the design, not device
+> screenshots.
 
-| Emparejar con QR | Sesiones del servidor |
+| Pair with QR | Server sessions |
 | --- | --- |
-| ![Escáner de emparejamiento](Docs/screenshots/pairing.svg) | ![Sesiones del servidor](Docs/screenshots/sessions.svg) |
+| ![Pairing scanner](Docs/screenshots/pairing.svg) | ![Server sessions](Docs/screenshots/sessions.svg) |
 
-| Archivos del servidor | Visor de código |
+| Server files | Code viewer |
 | --- | --- |
-| ![Árbol de archivos](Docs/screenshots/files.svg) | ![Visor con resaltado de sintaxis](Docs/screenshots/viewer.svg) |
+| ![File tree](Docs/screenshots/files.svg) | ![Viewer with syntax highlighting](Docs/screenshots/viewer.svg) |
 
-| Ajustes y comprobaciones | Pruebas de la lógica |
+| Settings and self-checks | Logic tests |
 | --- | --- |
-| ![Ajustes](Docs/screenshots/settings.svg) | ![Salida de swift test](Docs/screenshots/tests.svg) |
+| ![Settings](Docs/screenshots/settings.svg) | ![swift test output](Docs/screenshots/tests.svg) |
 
-> Las pantallas de archivos, visor, ajustes y pruebas son representaciones del
-> diseño. La salida de `swift test` es la de la suite del repositorio.
+> The files, viewer, settings and tests screens are representations of the
+> design. The `swift test` output is the repository's own suite.
 
-Mientras el agente trabaja, la **barra del turno** se queda fija entre la cabecera
-y la conversación: dice la fase, la acción del momento, cuánto lleva y deja parar.
-Estos son sus estados:
+While the agent works, the **turn bar** stays fixed between the header and the
+conversation: it says the phase, the action of the moment, how long it has been
+running and lets you stop. These are its states:
 
-![Estados de la barra del turno](Docs/screenshots/activity.svg)
+![Turn bar states](Docs/screenshots/activity.svg)
 
-## Requisitos
+## Requirements
 
-- Xcode 26 o posterior.
-- iOS 18.0 o posterior. La app se adapta a plegables: pantalla externa
-  (lista compacta de pestañas), abierta (barra de pestañas y, opcionalmente,
-  dos paneles) y semiabierta (contenido arriba y una segunda pestaña abajo).
-- Un servidor OpenCode v2 accesible desde el iPhone:
+- Xcode 26 or later.
+- iOS 18.0 or later. The app adapts to foldables: outer screen (compact tab
+  list), open (tab bar and, optionally, two panes) and half-open (content on top
+  and a second tab below).
+- An OpenCode v2 server reachable from the iPhone:
 
   ```sh
   opencode serve --hostname 0.0.0.0 --port 4096
   ```
 
-- Para probar el navegador, un servicio que escuche en una interfaz alcanzable
-  (por ejemplo `0.0.0.0:3000`). `localhost` en el iPhone es el propio iPhone.
+- To try the browser, a service listening on a reachable interface (for example
+  `0.0.0.0:3000`). `localhost` on the iPhone is the iPhone itself.
 
-## Instalación y primer arranque
+## Installation and first launch
 
-Con el enlace de instalación de FreeMilk: ábrelo en el iPhone, confirma la
-instalación y, si iOS lo pide, confía en el desarrollador en
-*Ajustes → General → VPN y gestión de dispositivos*.
+With FreeMilk's install link: open it on the iPhone, confirm the installation
+and, if iOS asks, trust the developer in
+*Settings → General → VPN & Device Management*.
 
-Desde Xcode: abre `Opencode.xcodeproj`, elige el esquema **Opencode** y un
-simulador de iPhone o iPad, y pulsa Run. Para un iPhone real selecciona tu
-equipo en *Signing & Capabilities* (el bundle id es `com.salva.Opencode`).
+From Xcode: open `Opencode.xcodeproj`, choose the **Opencode** scheme and an
+iPhone or iPad simulator, and press Run. For a real iPhone select your team in
+*Signing & Capabilities* (the bundle id is `com.salva.Opencode`).
 
-Al abrir la app por primera vez:
+When you open the app for the first time:
 
-1. En el ordenador, arranca el servidor con `opencode serve` (ver arriba) y
-   muestra el QR de emparejamiento con `sh Docs/scripts/pair-qr.sh`. Necesita
-   `qrencode` (`brew install qrencode`); sin él, el script imprime el enlace.
-2. En el iPhone, toca **Escanear QR del servidor** y apunta la cámara al QR. La
-   app muestra el servidor encontrado: confirma con **Añadir y conectar**.
-3. Si no puedes escanear, pega el enlace `opencode://pair…` con **Pegar enlace**,
-   sube una foto del QR con **Desde foto** o escribe los datos con **Manual**.
-4. Abre tu primera sesión con **Nueva sesión** o elige una existente en
-   **Sesiones del servidor**.
+1. On the computer, start the server with `opencode serve` (see above) and show
+   the pairing QR with `sh Docs/scripts/pair-qr.sh`. It needs `qrencode`
+   (`brew install qrencode`); without it, the script prints the link.
+2. On the iPhone, tap **Scan server QR** and point the camera at the QR. The app
+   shows the server it found: confirm with **Add and connect**.
+3. If you cannot scan, paste the `opencode://pair…` link with **Paste link**,
+   upload a photo of the QR with **From photo** or type the details with
+   **Manual**.
+4. Open your first session with **New session** or pick an existing one in
+   **Server sessions**.
 
-Cualquier servidor también puede añadirse a mano desde *Ajustes*.
+Any server can also be added by hand from *Settings*.
 
-### Conexión con Tailscale
+### Connecting over Tailscale
 
-Si el ordenador y el iPhone están en la misma red de Tailscale, no hace falta
-usuario ni contraseña: la VPN ya cifra y autentica la conexión.
+If the computer and the iPhone are on the same Tailscale network, no user or
+password is needed: the VPN already encrypts and authenticates the connection.
 
-1. Activa Tailscale en el ordenador y en el iPhone.
-2. Publica el servidor con HTTPS, que es la vía más fiable:
+1. Turn on Tailscale on the computer and on the iPhone.
+2. Publish the server over HTTPS, which is the most reliable way:
 
    ```sh
    opencode serve --hostname 127.0.0.1 --port 4096
    tailscale serve --bg 4096
    ```
 
-   `tailscale serve status` muestra la dirección resultante, del tipo
-   `https://mi-equipo.mi-tailnet.ts.net`, y con ella vale cualquier dispositivo de
-   la tailnet aunque el puerto 4096 no esté abierto.
-3. Conecta el iPhone. Hay dos formas:
+   `tailscale serve status` shows the resulting address, of the form
+   `https://my-machine.my-tailnet.ts.net`, and with it any device on the tailnet
+   can reach the server even if port 4096 is not open.
+3. Connect the iPhone. There are two ways:
 
-   - **Enlace de conexión** (recomendado): genera uno con `make v2-pair`, que
-     imprime una dirección del tipo
-     `https://mi-equipo.mi-tailnet.ts.net/auth/connect/<código>`. Cópialo
-     **entero, con el código**: sin el último segmento el servidor responde 404.
-     El código caduca en **5 minutos** y solo vale una vez, así que pégalo en la
-     app sin abrirlo antes en Safari (si lo abres en el navegador, gasta el
-     código y hay que generar otro).
-   - **QR del repositorio**: `sh Docs/scripts/pair-qr.sh` usa, por este orden,
-     la IP que le pases, la dirección HTTPS de `tailscale serve`, la dirección
-     `100.x` de Tailscale y la IP de la red local. También acepta el enlace de
-     conexión como primer argumento
-     (`sh Docs/scripts/pair-qr.sh "https://…/auth/connect/<código>"`) o en
-     `OPENCODE_CONNECT_URL`, y entonces el QR es ese enlace.
+   - **Connect link** (recommended): generate one with `make v2-pair`, which
+     prints an address of the form
+     `https://my-machine.my-tailnet.ts.net/auth/connect/<code>`. Copy it
+     **whole, with the code**: without the last segment the server answers 404.
+     The code expires in **5 minutes** and works only once, so paste it into the
+     app without opening it in Safari first (if you open it in the browser, it
+     uses up the code and you have to generate another one).
+   - **Repository QR**: `sh Docs/scripts/pair-qr.sh` uses, in this order, the IP
+     you pass it, the HTTPS address from `tailscale serve`, the Tailscale
+     `100.x` address and the local network IP. It also accepts the connect link
+     as its first argument
+     (`sh Docs/scripts/pair-qr.sh "https://…/auth/connect/<code>"`) or in
+     `OPENCODE_CONNECT_URL`, and then the QR is that link.
 
-4. En el iPhone, usa **Escanear QR** o **Pegar enlace** con el enlace de
-   conexión. La app lo canjea por la cookie de sesión del servidor y guarda el
-   servidor; a partir de ahí ya no pide usuario ni contraseña. En la pantalla de
-   inicio y en *Ajustes → Conexión* aparece el estado de Tailscale;
-   **Comprobar Tailscale** vuelve a mirarlo.
+4. On the iPhone, use **Scan QR** or **Paste link** with the connect link. The
+   app redeems it for the server's session cookie and saves the server; from then
+   on it asks for neither user nor password. The start screen and
+   *Settings → Connection* show the Tailscale status; **Check Tailscale** looks
+   at it again.
 
-Si el código ha caducado, la app lo dice y basta con generar otro con
-`make v2-pair`. Un enlace sin el código se rechaza al pegarlo, en vez de intentar
-la dirección base (que devuelve 404).
+If the code has expired, the app says so and all you need is to generate another
+one with `make v2-pair`. A link without the code is rejected when pasted,
+instead of trying the base address (which answers 404).
 
-Con Tailscale activo, la app no necesita usuario ni contraseña aunque estés
-fuera de casa. Como el servidor se abre sin contraseña, úsalo solo con Tailscale
-activo y sin exponer el puerto fuera de tu red. Si prefieres no usar
-`tailscale serve`, escúchalo solo en la dirección de Tailscale:
+With Tailscale on, the app needs no user or password even when you are away from
+home. Since the server runs without a password, use it only with Tailscale on and
+without exposing the port outside your network. If you would rather not use
+`tailscale serve`, make it listen only on the Tailscale address:
 
 ```sh
 opencode serve --hostname "$(tailscale ip -4)" --port 4096
 ```
 
-En la sección **Servidor** (o en *Ajustes*), **Abrir la configuración de
-OpenCode** abre la web del servidor en una pestaña de navegador, que es donde
-están sus ajustes. Si la dirección es un nombre MagicDNS (`…ts.net`), se abre
-por HTTPS.
+In the **Server** section (or in *Settings*), **Open OpenCode's settings** opens
+the server's web UI in a browser tab, which is where its settings live. If the
+address is a MagicDNS name (`…ts.net`), it is opened over HTTPS.
 
-Si la app responde **401 Authentication required**, el servidor exige su propia
-contraseña: Tailscale cifra y limita quién llega, pero no sustituye la
-autenticación de OpenCode. Arranca el servidor sin `OPENCODE_SERVER_PASSWORD`,
-escríbela en *Ajustes* o inclúyela en el QR con
-`OPENCODE_SERVER_PASSWORD=… sh Docs/scripts/pair-qr.sh`. Cuando el servidor deja
-de pedirla, la app reintenta sin ella y olvida la que tenía guardada.
+If the app answers **401 Authentication required**, the server requires its own
+password: Tailscale encrypts and limits who gets there, but it does not replace
+OpenCode's authentication. Start the server without
+`OPENCODE_SERVER_PASSWORD`, type it in *Settings* or include it in the QR with
+`OPENCODE_SERVER_PASSWORD=… sh Docs/scripts/pair-qr.sh`. When the server stops
+asking for it, the app retries without it and forgets the one it had saved.
 
-La contraseña se guarda en el Llavero del iPhone, nunca en claro.
+The password is stored in the iPhone's Keychain, never in plain text.
 
-## Guía de uso
+## Usage guide
 
-### Secciones
+### Sections
 
-La barra de pestañas del sistema tiene cuatro secciones:
+The system tab bar has four sections:
 
-- **Sesión**: las pestañas de chat, terminal, navegador y archivo, con su tira
-  de pestañas y las acciones en la barra de navegación.
-- **Archivos**: el árbol de todo lo que el servidor puede leer, desde la raíz
-  `/` del sistema o desde la carpeta que fijes en *Ajustes → Raíz del árbol de
-  archivos*, que no solo sirve de punto de partida: el árbol no sube por encima
-  de ella. Es un árbol de verdad: cada carpeta se despliega con su chevron y sus
-  hijos se piden solo al abrirla (y se guardan mientras la sección siga
-  abierta), así que una carpeta enorme no retrasa el resto. Tocar un fichero lo
-  abre en una pestaña de código de la sección **Sesión**, con números de línea y
-  resaltado de sintaxis. Los ficheros Markdown se abren en la **vista previa**
-  (con sus bloques de código resaltados) y desde ahí se pasa al código fuente.
-  Mantén pulsada una carpeta para abrir una terminal en ella.
-- **Servidor**: conexión, servidores guardados, estado de Tailscale y el botón
-  para abrir la configuración de OpenCode.
-- **Ajustes**: servidores, URL, contraseña, carpeta por defecto y
-  comprobaciones internas.
+- **Session**: the chat, terminal, browser and file tabs, with their tab strip
+  and the actions in the navigation bar.
+- **Files**: the tree of everything the server can read, from the system's `/` root
+  or from the folder you set in *Settings → File tree root*, which is not just a
+  starting point: the tree does not go above it. It is a real tree: each folder
+  expands with its chevron and its children are requested only when it opens (and
+  cached while the section stays open), so a huge folder does not hold up the
+  rest. Tapping a file opens it in a code tab of the **Session** section, with
+  line numbers and syntax highlighting. Markdown files open in the **preview**
+  (with their code blocks highlighted) and from there you switch to the source.
+  Long-press a folder to open a terminal in it.
+- **Server**: connection, saved servers, Tailscale status and the button to open
+  OpenCode's settings.
+- **Settings**: servers, URL, password, default folder and internal self-checks.
 
-En el iPhone Duo esa barra, y los botones de la barra de navegación de cada
-sección, aparecen en el rail vertical de la derecha.
+On the iPhone Duo that bar, and the navigation bar buttons of each section,
+appear in the vertical rail on the right.
 
-### Pestañas
+### Tabs
 
-La tira superior (o inferior en la pantalla externa) muestra todas las pestañas
-abiertas con un punto de estado y, si procede, el número de mensajes sin leer.
+The top strip (or the bottom one on the outer screen) shows every open tab with
+a status dot and, where it applies, the number of unread messages.
 
-- **+** abre el menú: nueva sesión de chat, nueva terminal, nuevo navegador o
-  reabrir las terminales que siguen vivas en el servidor.
-- Toca una pestaña para activarla; las pestañas y su orden se conservan entre
-  lanzamientos.
-- Mantén pulsada una pestaña para ver su menú: cerrar, cerrar y terminar
-  (solo terminales), mover a la izquierda o a la derecha, abrir al lado y abrir
-  abajo.
-- Cerrar una pestaña no cierra la sesión ni mata la terminal. **Cerrar y
-  terminar** sí llama a `DELETE /api/pty/{id}`.
+- **+** opens the menu: new chat session, new terminal, new browser or reopen the
+  terminals that are still alive on the server.
+- Tap a tab to activate it; tabs and their order are kept across launches.
+- Long-press a tab to see its menu: close, close and terminate (terminals only),
+  move left or right, open beside and open below.
+- Closing a tab closes neither the session nor kills the terminal. **Close and
+  terminate** does call `DELETE /api/pty/{id}`.
 
-### Servidores
+### Servers
 
-- Puedes guardar varios ordenadores. El nombre del servidor activo aparece en la
-  barra superior: toca para cambiar de servidor o añadir otro.
-- Cada servidor conserva sus propias pestañas y su contraseña (en el Llavero).
-  Al cambiar de servidor se guardan las pestañas del anterior y se restauran las
-  del nuevo.
-- **Compartir QR** (en *Ajustes → Servidores*) muestra el QR del servidor activo
-  para añadirlo en otro iPhone. Puedes dejar la contraseña fuera del código.
-- Mantén pulsado un servidor en *Ajustes* para olvidarlo.
+- You can save several computers. The active server's name appears in the top
+  bar: tap it to switch server or add another one.
+- Each server keeps its own tabs and its password (in the Keychain). Switching
+  server saves the previous one's tabs and restores the new one's.
+- **Share QR** (in *Settings → Servers*) shows the active server's QR so you can
+  add it on another iPhone. You can leave the password out of the code.
+- Long-press a server in *Settings* to forget it.
 
-Formatos de QR aceptados: el enlace de conexión
-`https://…/auth/connect/<código>`, un enlace `opencode://pair?url=…&password=…`,
-la dirección sola (`192.168.1.10:4096`), un JSON con `url`, `user` y `password`,
-o el texto que imprime `opencode serve`. El enlace de conexión se canjea al
-añadirlo y deja la cookie de sesión; el resto usa la dirección y, si la hay, la
-contraseña del servidor. Si escaneas un enlace con la cámara del iPhone, iOS
-ofrece abrir OpenCode y el servidor queda registrado.
+Accepted QR formats: the connect link `https://…/auth/connect/<code>`, an
+`opencode://pair?url=…&password=…` link, the address alone
+(`192.168.1.10:4096`), a JSON with `url`, `user` and `password`, or the text
+`opencode serve` prints. The connect link is redeemed when it is added and leaves
+the session cookie; the rest use the address and, if there is one, the server's
+password. If you scan a link with the iPhone camera, iOS offers to open OpenCode
+and the server is registered.
 
-### Sesiones
+### Sessions
 
-- **Sesiones del servidor** (icono de lista en la barra superior) reabre las
-  sesiones que ya existen en el ordenador. Si una ya tiene pestaña, se enfoca.
-- Cada sesión de esa lista enseña su identificador debajo del título. Mantén
-  pulsada una sesión y elige **Copiar identificador** para pegarlo en el chat
-  de otra sesión y citarla.
-- **Seleccionar** (en esa misma lista) marca varias sesiones con un toque —
-  también con **Todas** — y **Borrar (n)** las elimina del servidor de una vez,
-  con sus sesiones hijas, tras confirmarlo.
-- Mantén pulsada una sesión para borrarla: aparece el menú con **Borrar sesión**
-  y, al confirmarlo, se elimina del servidor (con sus sesiones hijas) y se
-  cierra su pestaña si estaba abierta.
-- Arrastra hacia abajo en un chat para recargarlo desde el servidor.
-- Mantén pulsado un mensaje para copiarlo.
-- Mantén pulsada una pestaña para **Renombrar…**: el nombre se guarda en la
-  pestaña y, si es un chat, se manda también al servidor (`PATCH
-  /api/session/{id}`) para que la lista de sesiones lo enseñe. Un nombre vacío
-  devuelve el título del servidor.
+- **Server sessions** (list icon in the top bar) reopens the sessions that
+  already exist on the computer. If one already has a tab, it is focused.
+- Each session in that list shows its identifier under the title. Long-press a
+  session and choose **Copy identifier** to paste it into another session's chat
+  and cite it.
+- **Select** (in that same list) marks several sessions with a tap — **All** does
+  too — and **Delete (n)** removes them from the server at once, with their
+  child sessions, after confirming.
+- Long-press a session to delete it: a menu appears with **Delete session** and,
+  once confirmed, it is removed from the server (with its child sessions) and its
+  tab is closed if it was open.
+- Pull down in a chat to reload it from the server.
+- Long-press a message to copy it.
+- Long-press a tab to **Rename…**: the name is stored in the tab and, for a
+  chat, it is also sent to the server (`PATCH /api/session/{id}`) so the session
+  list shows it. An empty name brings back the server's title.
 
 ### Chat
 
-Cada pestaña de chat es una sesión de OpenCode.
+Each chat tab is an OpenCode session.
 
-- Escribe en el compositor inferior y pulsa la flecha (o Intro) para enviar.
-- Sobre el compositor, tres menús eligen lo que se usa en el servidor:
-  **agente** (`build`, `plan` y los que añadas), **modelo** (los que publica el
-  servidor, agrupados por proveedor) y **potencia** (`default`, `low`, `high`,
-  `max`…), que solo aparece si el modelo tiene variantes. El cambio se envía al
-  servidor y vale para los siguientes turnos.
-- Escribe `/` en el compositor (o toca el botón de barra) y aparece la lista de
-  comandos de barra del servidor con su descripción, junto a los propios de la
-  app: **/compact** (compacta la conversación) y **/new** (abre una sesión). Al
-  elegir uno se completa el texto y, al enviarlo, se ejecuta en el servidor en
-  vez de mandarse como mensaje al agente: `/compact` con
-  `POST /api/session/{id}/compact` y cuerpo `{"delivery": "steer"}` —el esquema
-  solo admite `id` y `delivery`, y cualquier otra clave responde 400—, y los
-  demás con `POST /api/session/{id}/command`. El resumen se ve en el hilo
-  mientras se hace, con su símbolo de carga, y dice el error si falla.
-- Tocar en cualquier otra parte del chat (mensajes, cabecera) cierra el teclado;
-  también al arrastrar la conversación.
-- El encabezado dice la fase del turno, no solo `running`: **Preparando**,
-  **Razonando**, **Escribiendo respuesta**, **Preparando `bash`**, **`bash` en
-  curso**, **Esperando permiso**, **Esperando formulario**, **Compactando
-  contexto**, **Reintento 2**, **Cerrando turno**, **Error** o **Detenido**; y
-  `ready` cuando no hay nada en marcha. El botón **stop** aparece únicamente
-  mientras hay algo que interrumpir. La fase se corrige también con lo que dice
-  el propio hilo: en cuanto el mensaje del agente llega cerrado y sin pasos en
-  marcha, la sesión pasa a `ready` aunque el aviso de fin del servidor no llegue.
-- El hilo se lee en el orden en que ocurrió: primero tu prompt y después el
-  trabajo del agente. El servidor no siempre devuelve los mensajes en orden, así
-  que la app los ordena por hora de creación y, cuando dos coinciden, el prompt
-  del usuario va antes que la respuesta.
-- Mientras el agente trabaja, una barra fija entre la cabecera y la conversación
-  enseña la fase, la acción del momento —el comando, la ruta, el patrón o el
-  error, truncado por el medio—, el tiempo transcurrido, los ficheros tocados y
-  los tokens del paso, y deja **stop** siempre a mano. Se tiñe según el momento:
-  ámbar cuando espera un permiso, un formulario o un reintento, verde al cerrar
-  el turno. Tocar la barra baja al paso en curso; mantenerla pulsada copia su
-  detalle.
-- Los pasos llegan por el flujo de eventos del servidor y se pintan al instante,
-  con su símbolo de carga: lo que el agente piensa, la herramienta que está
-  preparando —con su entrada a medias, tal como se escribe— y el texto que va
-  componiendo. El hilo que devuelve `/message` sigue siendo la verdad: es lo que
-  se lee, se copia y sobrevive a la reconexión, así que se sondea cada 1,5 s
-  mientras el turno corre y el flujo solo rellena lo que aún no ha llegado.
-- Si el servidor lleva más de 20 s sin mandar nada, la barra lo dice —«sin
-  novedades 25 s»— en vez de fingir que el agente sigue trabajando.
-- Al terminar, los pasos se pliegan solos para dejar limpia la conversación.
-- Una herramienta en curso no se pliega: enseña su comando y la salida según va
-  llegando —las últimas 12 líneas, para no arrastrar la vista con 10.000—, con
-  **Ver todo** en una hoja. Si falla, se despliega sola y se tiñe de rojo.
-- Los pasos del agente (razonamiento, herramientas y comandos de shell) son
-  bloques plegables: se despliegan solos mientras trabajan y, una vez
-  terminados, **un toque en cualquier parte del bloque** los abre o los cierra,
-  no solo la flecha. Plegados enseñan la primera línea del paso, así se reconoce
-  lo que hizo sin ocupar la pantalla.
-- Junto al botón de comandos hay un botón de **contexto**: enseña lo que ocupa
-  el contexto y lo que cabe (`24,3k/200k`, del que se deduce lo que queda) y se
-  tiñe de ámbar a partir del 70 % y de rojo del 90 %. Al tocarlo despliega lo
-  usado, lo que queda y el porcentaje, y **Compactar la conversación**, que hace
-  lo mismo que `/compact`. Lo usado sale de los tokens del último turno del
-  agente (entrada más caché leída más salida), contado desde la última
-  compactación; el tope, de `limit.context` del modelo elegido, y si el servidor
-  no lo publica solo se enseñan los tokens usados.
-- Tu prompt y la respuesta del agente son siempre bloques distintos y nunca se
-  pliegan: la respuesta se queda a la vista, separada del proceso que la
-  produjo, con su regla azul a la izquierda. La respuesta se interpreta como
-  **Markdown** —títulos, listas, citas y bloques de código resaltados— en cuanto
-  el turno se cierra; mientras el agente escribe se ve el texto tal cual, que es
-  lo que cambia.
-- Cuando el agente pide permiso aparece una tarjeta ámbar con **Una vez**,
-  **Siempre** y **Rechazar**. Si espera la respuesta a un formulario del
-  servidor, el chat enseña la pregunta pendiente en un aviso sobre el compositor.
-- Las pestañas inactivas acumulan un contador de mensajes sin leer.
-- La conversación solo se desplaza sola si estás al final del hilo: si has subido
-  a leer, aparece un botón **Nuevos pasos** con la fase en curso y la vista se
-  queda donde estaba.
-- Si se cae el flujo de eventos, la app reintenta con espera creciente y, al
-  reconectar, resincroniza **todas** las pestañas de chat abiertas.
+- Type in the bottom composer and press the arrow (or Return) to send.
+- Above the composer, three menus choose what the server uses: **agent**
+  (`build`, `plan` and any you add), **model** (the ones the server publishes,
+  grouped by provider) and **power level** (`default`, `low`, `high`, `max`…),
+  which appears only if the model has variants. The change is sent to the server
+  and applies to the following turns.
+- Type `/` in the composer (or tap the slash button) and the list of the
+  server's slash commands appears with their description, next to the app's own:
+  **/compact** (compacts the conversation) and **/new** (opens a session).
+  Choosing one completes the text and, when sent, it runs on the server instead
+  of being sent as a message to the agent: `/compact` with
+  `POST /api/session/{id}/compact` and body `{"delivery": "steer"}` —the schema
+  only allows `id` and `delivery`, and any other key answers 400—, and the rest
+  with `POST /api/session/{id}/command`. The summary is shown in the thread
+  while it happens, with its loading symbol, and it says the error if it fails.
+- Tapping anywhere else in the chat (messages, header) dismisses the keyboard;
+  dragging the conversation does too.
+- The header says the turn's phase, not just `running`: **Preparing**,
+  **Thinking**, **Writing answer**, **Preparing `bash`**, **`bash` running**,
+  **Waiting for permission**, **Waiting for a form**, **Compacting context**,
+  **Retry 2**, **Finishing**, **Error** or **Interrupted**; and `ready` when
+  nothing is running. The **stop** button appears only while there is something
+  to interrupt. The phase is also corrected by what the thread itself says: as
+  soon as the agent's message arrives closed and with no step in progress, the
+  session goes to `ready` even if the server's end notice never arrives.
+- The thread is read in the order it happened: first your prompt and then the
+  agent's work. The server does not always return messages in order, so the app
+  sorts them by creation time and, when two share a time, the user's prompt goes
+  before the answer.
+- While the agent works, a fixed bar between the header and the conversation
+  shows the phase, the action of the moment —the command, the path, the pattern
+  or the error, truncated in the middle—, the elapsed time, the files touched and
+  the step's tokens, and keeps **stop** always at hand. It is tinted by the
+  moment: amber when it waits for a permission, a form or a retry, green when the
+  turn closes. Tapping the bar jumps to the current step; long-pressing it copies
+  its detail.
+- Steps arrive through the server's event stream and are drawn instantly, with
+  their loading symbol: what the agent thinks, the tool it is preparing —with its
+  half-written input, exactly as it is typed— and the text it is composing. The
+  thread that `/message` returns is still the truth: it is what is read, copied
+  and survives a reconnection, so it is polled every 1.5 s while the turn runs
+  and the stream only fills in what has not arrived yet.
+- If the server sends nothing for more than 20 s, the bar says so —"no news 25 s"
+  — instead of pretending the agent is still working.
+- When it ends, the steps fold on their own to leave the conversation clean.
+- A running tool does not fold: it shows its command and the output as it
+  arrives —the last 12 lines, so it does not drag the view with 10,000—, with
+  **View all** in a sheet. If it fails, it expands on its own and turns red.
+- The agent's steps (reasoning, tools and shell commands) are foldable blocks:
+  they expand on their own while they work and, once finished, **a tap anywhere
+  in the block** opens or closes them, not only the arrow. Folded, they show the
+  step's first line, so you recognise what it did without taking up the screen.
+- Next to the commands button there is a **context** button: it shows what the
+  context occupies and what fits (`24.3k/200k`, from which the remainder is
+  deduced) and turns amber from 70 % and red from 90 %. Tapping it unfolds what
+  is used, what is left and the percentage, and **Compact the conversation**,
+  which does the same as `/compact`. What is used comes from the tokens of the
+  agent's last turn (input plus cache read plus output), counted since the last
+  compaction; the limit, from `limit.context` of the chosen model, and if the
+  server does not publish it only the used tokens are shown.
+- Your prompt and the agent's answer are always separate blocks and never fold:
+  the answer stays in view, apart from the process that produced it, with its blue
+  rule on the left. The answer is interpreted as **Markdown** —headings, lists,
+  quotes and highlighted code blocks— as soon as the turn closes; while the agent
+  writes, the text is shown as is, which is what changes.
+- When the agent asks for permission an amber card appears with **Once**,
+  **Always** and **Reject**. If it is waiting for the answer to a server form,
+  the chat shows the pending question in a notice above the composer.
+- Inactive tabs accumulate an unread message counter.
+- The conversation scrolls on its own only if you are at the end of the thread:
+  if you have scrolled up to read, a **New steps** button appears with the phase
+  in progress and the view stays where it was.
+- If the event stream drops, the app retries with growing backoff and, on
+  reconnecting, resynchronises **every** open chat tab.
 
 ### Terminal
 
-La terminal es un PTY real del servidor, en la carpeta que elijas.
+The terminal is a real PTY on the server, in the folder you choose.
 
-- OpenCode 2.2 rompió el PTY clásico: `POST /api/pty` responde 500. La app usa
-  entonces la terminal persistente (`POST /api/experimental/session/{id}/terminal`,
-  anunciada en `capabilities.persistentPty`), que vive dentro de una sesión del
-  servidor llamada **Terminal**; la app la crea la primera vez y la reutiliza, y
-  no aparece en **Sesiones del servidor**. Con servidores anteriores, que no
-  tienen esa ruta, se sigue usando el PTY clásico.
-- La vista se conecta por WebSocket y reaprovecha el scrollback al cambiar de
-  pestaña.
-- Si la conexión se corta, se reintenta con espera creciente y el `cursor` de
-  salida, sin perder lo que el proceso escribió mientras tanto.
-- Al volver a abrir la app se reconstruyen las terminales que siguen vivas en el
-  servidor y las que terminaron muestran su código de salida.
-- El teclado es propio de la app (ver [Teclado propio](#teclado-propio)): bajo la
-  terminal está la barra de teclas con `esc`, `tab`, flechas, Inicio/Fin,
-  Re Pág/Av Pág, F1–F12, **pegar** y los modificadores `⌃`, `⌥`, `⇧` y `⌘`, con
-  el mismo estilo negro que las teclas del chat; **⌨ propio** abre el teclado
-  QWERTY completo de la app y, mientras está abierto, la barra se aparta para no
-  repetir las teclas. El **botón de teclado de la barra superior** (en el rail
-  del Duo) muestra u oculta el teclado de la terminal: un toque cuando hay
-  teclado lo cierra, y otro lo vuelve a mostrar. Un toque fuera de la terminal
-  (en la barra, en la cabecera o en cualquier otra parte) cierra el teclado del
-  sistema, y un **doble toque dentro de la terminal** cierra el teclado del
-  sistema y el propio de la app.
-- Si la conexión se cae, la pestaña lo dice y ofrece **Reconectar**; deja de
-  reintentar sola tras varios intentos para no ocultar el motivo.
-- Si la carpeta por defecto no existe en el servidor (por ejemplo, guardada en
-  otro ordenador), la terminal se abre en la carpeta del propio servidor en vez
-  de fallar con un error 500.
-- Cuando el proceso termina, la pestaña muestra su código de salida y ofrece
-  **Nueva terminal** en la misma carpeta.
+- OpenCode 2.2 broke the classic PTY: `POST /api/pty` answers 500. The app then
+  uses the persistent terminal
+  (`POST /api/experimental/session/{id}/terminal`, announced in
+  `capabilities.persistentPty`), which lives inside a server session called
+  **Terminal**; the app creates it the first time and reuses it, and it does not
+  appear in **Server sessions**. With earlier servers, which do not have that
+  route, the classic PTY is still used.
+- The view connects over WebSocket and reuses the scrollback when switching tabs.
+- If the connection drops, it retries with growing backoff and the output
+  `cursor`, without losing what the process wrote meanwhile.
+- When the app is opened again, the terminals still alive on the server are
+  rebuilt and the ones that ended show their exit code.
+- The keyboard belongs to the app (see [Own keyboard](#own-keyboard)): under the
+  terminal there is the key bar with `esc`, `tab`, arrows, Home/End, Page Up/Page
+  Down, F1–F12, **paste** and the `⌃`, `⌥`, `⇧` and `⌘` modifiers, in the same
+  black style as the chat keys; **⌨ own** opens the app's full QWERTY keyboard
+  and, while it is open, the bar steps aside so as not to repeat the keys. The
+  **keyboard button in the top bar** (in the Duo's rail) shows or hides the
+  terminal's keyboard: one tap when there is a keyboard closes it, and another
+  shows it again. A tap outside the terminal (in the bar, in the header or
+  anywhere else) dismisses the system keyboard, and a **double tap inside the
+  terminal** dismisses both the system keyboard and the app's own.
+- If the connection drops, the tab says so and offers **Reconnect**; it stops
+  retrying on its own after several attempts so as not to hide the reason.
+- If the default folder does not exist on the server (for example, saved on
+  another computer), the terminal opens in the server's own folder instead of
+  failing with a 500 error.
+- When the process ends, the tab shows its exit code and offers **New terminal**
+  in the same folder.
 
-### Navegador
+### Browser
 
-Un WKWebView nativo para abrir cualquier servicio de la LAN o la VPN.
+A native WKWebView to open any service on the LAN or the VPN.
 
-- Escribe la dirección en la barra superior; se añade `http://` si falta.
-- Atrás, adelante, recargar y el título de la página viven en la pestaña.
-- Solo se permiten http/https. No hay proxy y no se inyectan credenciales del
-  servidor: la URL debe ser alcanzable desde el iPhone.
-- Al abrir **Nuevo navegador**, el botón del portapapeles pega el enlace, y si el
-  servidor se alcanza por Tailscale aparece su dirección con **Copiar**, **Pegar**
-  y **Usar**.
-- La página se conserva al cambiar de pestaña o de disposición.
+- Type the address in the top bar; `http://` is added if it is missing.
+- Back, forward, reload and the page title live in the tab.
+- Only http/https are allowed. There is no proxy and no server credentials are
+  injected: the URL must be reachable from the iPhone.
+- When opening **New browser**, the clipboard button pastes the link, and if the
+  server is reachable over Tailscale its address appears with **Copy**,
+  **Paste** and **Use**.
+- The page is kept when switching tab or layout.
 
-### Plegables y pantallas
+### Foldables and screens
 
-- **Externa / cerrada**: la pestaña activa ocupa la pantalla y la tira compacta
-  de pestañas queda abajo.
-- **Abierta**: barra de pestañas arriba y contenido a pantalla completa; con el
-  menú de panel puedes fijar una segunda pestaña al lado. En el iPhone Duo la
-  franja derecha mide 84 pt y la comparten la hora, el Wi-Fi, la cobertura, la
-  batería y el Dynamic Island en vertical. La app usa las barras **nativas**
-  para que el sistema las coloque en esa franja: una `TabView` con **Sesión**,
-  **Archivos**, **Servidor** y **Ajustes** (con
-  `defaultTabBarPlacement(.sidebar)` en iOS 27) y los botones de la barra de
-  navegación (servidor, sesiones del servidor y reconectar) en el mismo rail,
-  **debajo** de la hora, el Wi-Fi, la cobertura y la batería. Una barra propia
-  no se mueve al rail: el sistema solo coloca barras de contenedores nativos.
-- **Semiabierta**: contenido arriba y una terminal o un navegador abajo,
-  separados por la línea de la bisagra. La app elige la segunda pestaña si hay
-  alguna disponible.
+- **Outer / closed**: the active tab fills the screen and the compact tab strip
+  stays at the bottom.
+- **Open**: tab bar on top and content full screen; with the pane menu you can pin
+  a second tab beside it. On the iPhone Duo the right strip is 84 pt wide and it
+  shares the time, Wi-Fi, signal, battery and Dynamic Island vertically. The app
+  uses **native** bars so the system places them in that strip: a `TabView` with
+  **Session**, **Files**, **Server** and **Settings** (with
+  `defaultTabBarPlacement(.sidebar)` on iOS 27) and the navigation bar buttons
+  (server, server sessions and reconnect) in the same rail, **below** the time,
+  Wi-Fi, signal and battery. A custom bar does not move into the rail: the system
+  only places native container bars there.
+- **Half-open**: content on top and a terminal or a browser below, separated by
+  the hinge line. The app picks the second tab if one is available.
 
-Los WebSocket y las vistas se mantienen al plegar o desplegar.
+WebSockets and views are kept when folding or unfolding.
 
-### Teclado propio
+### Own keyboard
 
-Las pestañas de terminal llevan su propio teclado, con las teclas que iOS no
-ofrece. Está hecho en SwiftUI y siempre está a la vista: no depende de trucos de
-`inputView` que iOS puede ignorar.
+Terminal tabs have their own keyboard, with the keys iOS does not offer. It is
+built in SwiftUI and always in view: it does not rely on `inputView` tricks that
+iOS may ignore.
 
-- Bajo la terminal, una barra desplazable con `⌃`, `⌥`, `⇧` y `⌘`, `esc`,
-  `tab`, las flechas, `⌫`, `⏎`, **pegar** y `F1`…`F12`. Un modificador se toca
-  para armarlo (se queda marcado) y se aplica a la siguiente tecla; después se
-  suelta solo.
-- **⌨ propio** abre el teclado completo: la tira de funciones, la fila de
-  modificadores, `esc`, `tab`, Inicio, Fin, Re Pág, Av Pág, las flechas y el
-  QWERTY con símbolos, `⌫`, `espacio`, `⏎` y **pegar**. Al abrirlo se cierra el
-  teclado del sistema para no apilar dos; tocar la terminal lo devuelve.
-- Los números de línea y el resaltado del visor de ficheros se calculan una vez
-  por carga y fuera del hilo principal, y un fichero enorme se recorta a las
-  primeras 4.000 líneas para que la pestaña no se quede bloqueada.
+- Under the terminal, a scrollable bar with `⌃`, `⌥`, `⇧` and `⌘`, `esc`,
+  `tab`, the arrows, `⌫`, `⏎`, **paste** and `F1`…`F12`. A modifier is tapped
+  to arm it (it stays marked) and applies to the next key; then it is released
+  on its own.
+- **⌨ own** opens the full keyboard: the function strip, the modifier row, `esc`,
+  `tab`, Home, End, Page Up, Page Down, the arrows and the QWERTY with symbols,
+  `⌫`, `space`, `⏎` and **paste**. Opening it dismisses the system keyboard so
+  two are not stacked; tapping the terminal brings it back.
+- The file viewer's line numbers and highlighting are computed once per load and
+  off the main thread, and a huge file is trimmed to the first 4,000 lines so the
+  tab does not freeze.
 
-`⌥` y `⌘` se envían como meta (`ESC` + tecla), porque un PTY remoto no recibe
-Cmd; `⌘K` limpia la pantalla como en macOS. Con un teclado físico siguen
-valiendo los atajos de la tabla siguiente.
+`⌥` and `⌘` are sent as meta (`ESC` + key), because a remote PTY does not
+receive Cmd; `⌘K` clears the screen as on macOS. With a hardware keyboard the
+shortcuts in the next table still apply.
 
-Con un teclado Mac o un teclado externo:
+With a Mac keyboard or an external keyboard:
 
-| Acción | Atajo |
+| Action | Shortcut |
 | --- | --- |
-| Nueva sesión | `⌘T` |
-| Nueva terminal | `⌘⇧T` |
-| Nuevo navegador | `⌘⇧B` |
-| Cerrar pestaña | `⌘W` |
-| Pestaña siguiente / anterior | `⌃⇥` / `⌃⇧⇥` |
-| Pestaña siguiente / anterior | `⌘⇧]` / `⌘⇧[` |
-| Ir a la pestaña n | `⌘1` … `⌘9` |
-| Terminal: interrumpir | `⌃C` |
-| Terminal: limpiar | `⌃L` o `⌘K` |
+| New session | `⌘T` |
+| New terminal | `⌘⇧T` |
+| New browser | `⌘⇧B` |
+| Close tab | `⌘W` |
+| Next / previous tab | `⌃⇥` / `⌃⇧⇥` |
+| Next / previous tab | `⌘⇧]` / `⌘⇧[` |
+| Go to tab n | `⌘1` … `⌘9` |
+| Terminal: interrupt | `⌃C` |
+| Terminal: clear | `⌃L` or `⌘K` |
 
-En las pestañas de terminal los atajos de control van al PTY; en chat y
-navegador `⌘`+letra sigue yendo al sistema.
+In terminal tabs the control shortcuts go to the PTY; in chat and browser
+`⌘`+letter still goes to the system.
 
-### Ajustes
+### Settings
 
-- Servidores guardados: añadir con QR, compartir QR y olvidar.
-- URL, usuario y contraseña del servidor activo.
-- **Configuración de OpenCode**: abre la web del servidor en una pestaña de
-  navegador, con su dirección HTTPS si es de Tailscale.
-- Carpeta por defecto para sesiones y terminales.
-- Raíz del árbol de archivos: la carpeta en la que se abre **Archivos** y el
-  límite hasta el que se puede subir con `..`.
-- Probar conexión y versión del servidor.
-- Lista de atajos.
-- Un toque fuera de un campo de texto (o arrastrar la lista) cierra el teclado;
-  un toque en otro campo cambia el foco.
-- **Comprobaciones internas**: pruebas de la lógica pura (serialización de
-  pestañas, enrutado por `sessionID`, tabla de teclas, URL del navegador, parser
-  de mensajes, reductor de la actividad del turno, Markdown en bloques, códigos
-  QR, servidores guardados, terminal persistente y marcos de control de su
-  WebSocket).
+- Saved servers: add with QR, share QR and forget.
+- URL, user and password of the active server.
+- **OpenCode settings**: opens the server's web UI in a browser tab, over HTTPS
+  if it is a Tailscale address.
+- Default folder for sessions and terminals.
+- File tree root: the folder **Files** opens in and the limit up to which you can
+  go up with `..`.
+- Test connection and server version.
+- Shortcut list.
+- A tap outside a text field (or dragging the list) dismisses the keyboard; a tap
+  in another field moves the focus.
+- **Self-checks**: pure-logic tests (tab serialisation, routing by `sessionID`,
+  key table, browser URL, message parser, turn activity reducer, Markdown blocks,
+  QR codes, saved servers, persistent terminal and its WebSocket control frames).
 
-## Arquitectura
+## Architecture
 
 ```
 Opencode/
-  Models/       Tab, ajustes, servidores, mensajes y actividad del turno
-  Networking/   Cliente HTTP/SSE, WebSocket de PTY y Llavero
-  Store/        AppModel (servidores, pestañas, eventos) y espacios de trabajo
-  Chat/         Modelo, barra de actividad y vista de la pestaña de chat
-  Terminal/     Tabla de teclas, teclado propio, sesión PTY y vista SwiftTerm
-  Browser/      WKWebView, barra de dirección y validación de URL
-  Files/        Árbol del servidor, Markdown en bloques y visor resaltado
-  Views/        Raíz adaptativa, pestañas, ajustes, emparejamiento QR y sesiones
-  Support/      JSON genérico, tema, háptica, teclado, direcciones y comprobaciones
+  Models/       Tab, settings, servers, messages and turn activity
+  Networking/   HTTP/SSE client, PTY WebSocket and Keychain
+  Store/        AppModel (servers, tabs, events) and workspaces
+  Chat/         Model, activity bar and chat tab view
+  Terminal/     Key table, own keyboard, PTY session and SwiftTerm view
+  Browser/      WKWebView, address bar and URL validation
+  Files/        Server tree, Markdown in blocks and highlighted viewer
+  Views/        Adaptive root, tabs, settings, QR pairing and sessions
+  Support/      Generic JSON, theme, haptics, keyboard, addresses and self-checks
 Docs/
-  screenshots/  Vistas de la interfaz usadas en este README
-  scripts/      pair-qr.sh: QR de emparejamiento en la terminal del ordenador
-Tests/          Pruebas unitarias de la lógica pura (swift test, sin simulador)
-Package.swift   Paquete SwiftPM que compila esa lógica para las pruebas
+  screenshots/  Interface views used in this README
+  scripts/      pair-qr.sh: pairing QR in the computer's terminal
+Tests/          Unit tests of the pure logic (swift test, no simulator)
+Package.swift   SwiftPM package that compiles that logic for the tests
 ```
 
-Supuestos de la API:
+API assumptions:
 
-- Endpoints de OpenCode v2: `/api/info`, `/api/health`, `/api/location`,
-  `/api/session` (crear y listar), `/api/session/{id}/prompt`,
+- OpenCode v2 endpoints: `/api/info`, `/api/health`, `/api/location`,
+  `/api/session` (create and list), `/api/session/{id}/prompt`,
   `/api/session/{id}/message`, `/api/session/{id}/model`,
   `/api/session/{id}/agent`, `/api/session/{id}/command`, `/api/event`,
   `/api/fs/list`, `/api/fs/read/*`, `/api/pty`, `/api/pty/{id}/connect`,
@@ -464,70 +451,68 @@ Supuestos de la API:
   `/api/experimental/persistent-pty/{id}`,
   `/api/experimental/persistent-pty/{id}/connect`,
   `/api/experimental/persistent-pty/{id}/connect-token`, `/api/model`,
-  `/api/agent`, `/api/command` y `/api/session/{id}/permission`.
-- Las terminales de OpenCode 2.2 son las persistentes: se crean en una sesión
-  (`POST /api/experimental/session/{id}/terminal`), y su WebSocket manda los
-  bytes como frames binarios y los avisos (`attached`, `exited`) como texto
-  JSON. El PTY clásico (`POST /api/pty`) responde 500 en 2.2 y queda como
-  alternativa para servidores anteriores.
-- Los permisos se responden con `{"decision": "once" | "always" | "reject"}`.
-  El modelo y el agente se cambian con `POST` a sus rutas (`{"model": {"id",
-  "providerID", "variant"}}` y `{"agent": …}`) y los comandos de barra con
+  `/api/agent`, `/api/command` and `/api/session/{id}/permission`.
+- OpenCode 2.2 terminals are the persistent ones: they are created in a session
+  (`POST /api/experimental/session/{id}/terminal`), and their WebSocket sends the
+  bytes as binary frames and the notices (`attached`, `exited`) as JSON text. The
+  classic PTY (`POST /api/pty`) answers 500 in 2.2 and stays as an alternative
+  for earlier servers.
+- Permissions are answered with `{"decision": "once" | "always" | "reject"}`. The
+  model and the agent are changed with `POST` to their routes (`{"model": {"id",
+  "providerID", "variant"}}` and `{"agent": …}`) and slash commands with
   `{"name", "text"}`.
-- El flujo `/api/event` se filtra por `types` y alimenta la barra del turno:
+- The `/api/event` stream is filtered by `types` and feeds the turn bar:
   `session.execution.*`, `session.step.*`, `session.text.*`,
   `session.reasoning.*`, `session.tool.*`, `session.retry.scheduled`,
-  `session.compaction.*`, `permission.*` y `form.*`. Cada evento se reduce a una
-  fase, se descartan los duplicados por `ordinal` y los que llegan tarde, y el
-  hilo sigue mandando: `/api/session/{id}/message` es lo que se lee y lo que
-  sobrevive a una reconexión.
-- Los servidores que ya no publican `/api/info` responden con su web: la app
-  comprueba `/api/health` y `/api/location` para la versión y la carpeta por
-  defecto.
-- La ubicación viaja como `location[directory]=…`; las respuestas de PTY vienen
-  envueltas en `{ location, data }` y las de sesión en `{ data }`. Una ubicación
-  que el servidor no puede abrir devuelve 500, así que al crear una terminal se
-  reintenta sin ubicación y se usa el `cwd` que devuelve el servidor.
-- `/api/fs/list` y `/api/fs/read/*` reciben rutas relativas a la ubicación; con
-  la raíz como ubicación, el árbol enseña el sistema completo del servidor.
-- El WebSocket de PTY manda texto UTF-8 y un frame de control `0x00` + JSON con
-  el `cursor`.
-- Las respuestas y los eventos se leen con un JSON genérico para tolerar campos
-  nuevos del servidor.
+  `session.compaction.*`, `permission.*` and `form.*`. Each event is reduced to a
+  phase, duplicates are discarded by `ordinal` as are the ones that arrive late,
+  and the thread still rules: `/api/session/{id}/message` is what is read and
+  what survives a reconnection.
+- Servers that no longer publish `/api/info` answer with their web page: the app
+  checks `/api/health` and `/api/location` for the version and the default
+  folder.
+- The location travels as `location[directory]=…`; PTY responses come wrapped in
+  `{ location, data }` and session ones in `{ data }`. A location the server
+  cannot open returns 500, so when creating a terminal it is retried without a
+  location and the `cwd` the server returns is used.
+- `/api/fs/list` and `/api/fs/read/*` receive paths relative to the location;
+  with the root as the location, the tree shows the server's whole system.
+- The PTY WebSocket sends UTF-8 text and a `0x00` + JSON control frame with the
+  `cursor`.
+- Responses and events are read with a generic JSON so new server fields are
+  tolerated.
 
-## Comprobaciones
+## Checks
 
-En **Ajustes → Comprobaciones internas** se ejecutan las pruebas de la lógica
-pura: serialización de pestañas y del espacio de trabajo, enrutado de eventos por
-`sessionID`, tabla de teclas y del teclado propio, validación de URL del
-navegador, parser de mensajes, lectura de códigos QR y servidores guardados.
+In **Settings → Self-checks** the pure-logic tests run: tab and workspace
+serialisation, event routing by `sessionID`, key table and own keyboard, browser
+URL validation, message parser, QR code reading and saved servers.
 
-Las pruebas unitarias viven en `Tests/OpencodeCoreTests` y se ejecutan en el Mac
-con `swift test` desde la raíz del repositorio. `Package.swift` compila solo la
-lógica pura (modelos, parsers, cliente HTTP y WebSocket, tabla de teclas, árbol
-de archivos, Markdown, direcciones y emparejamiento), así que no necesitan
-simulador ni servidor. Cubren pestañas y espacio de trabajo, enlaces de conexión
-y QR, servidores guardados, parser de mensajes, la actividad del turno (del
-evento a la fase, con duplicados y eventos fuera de orden), la mezcla del hilo
-con el flujo, Markdown en bloques, modelos, agentes y comandos de barra, la tabla
-de teclas y las tramas del PTY, el troceado de ficheros, las URL del navegador,
-la detección de Tailscale y las comprobaciones internas de la app.
+The unit tests live in `Tests/OpencodeCoreTests` and run on the Mac with
+`swift test` from the repository root. `Package.swift` compiles only the pure
+logic (models, parsers, HTTP and WebSocket client, key table, file tree,
+Markdown, addresses and pairing), so they need neither simulator nor server. They
+cover tabs and workspace, connect links and QR, saved servers, message parser,
+the turn activity (from the event to the phase, with duplicates and out-of-order
+events), the mixing of the thread and the stream, Markdown in blocks, models,
+agents and slash commands, the key table and the PTY frames, file chunking,
+browser URLs, Tailscale detection and the app's internal self-checks.
 
-La app se compila con Xcode (esquema **Opencode**). Las pruebas no sustituyen a
-la verificación de la interfaz: el plegable, el teclado Mac y las pantallas solo
-se comprueban en un simulador o en un iPhone plegable físico. El repositorio no
-tiene configuración de CI.
+The app is built with Xcode (the **Opencode** scheme). The tests do not replace
+checking the interface: the foldable, the Mac keyboard and the screens are only
+checked in a simulator or on a physical foldable iPhone. The repository has no CI
+configuration.
 
-## Limitaciones conocidas
+## Known limitations
 
-- Sin proxy de puertos: la URL del navegador se escribe a mano.
-- Cada servidor guarda sus propias pestañas en el dispositivo; el estado de
-  chats y terminales vive en el servidor.
-- El panel dividido y la pestaña inferior se guardan como preferencia, pero la
-  postura exacta del plegable se aproxima por el ancho disponible.
-- El QR de emparejamiento lo genera el ordenador (`Docs/scripts/pair-qr.sh`) o
-  otro iPhone con la app; `opencode serve` no lo imprime por sí mismo.
-- La cámara del simulador no lee QR: en el simulador usa **Manual**, **Pegar
-  enlace** o **Desde foto**.
-- El PTY persistente de sesión (`/api/experimental/session/{id}/terminal`) queda
-  fuera de esta versión por ser experimental.
+- No port proxy: the browser URL is typed by hand.
+- Each server keeps its own tabs on the device; the state of chats and terminals
+  lives on the server.
+- The split pane and the bottom tab are saved as a preference, but the foldable's
+  exact posture is approximated by the available width.
+- The pairing QR is generated by the computer (`Docs/scripts/pair-qr.sh`) or by
+  another iPhone with the app; `opencode serve` does not print it by itself.
+- The simulator camera does not read QR codes: in the simulator use **Manual**,
+  **Paste link** or **From photo**.
+- The session persistent PTY (`/api/experimental/session/{id}/terminal`) is left
+  out of this version because it is experimental.

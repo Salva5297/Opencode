@@ -1,15 +1,15 @@
 import Foundation
 
-/// Entrada de un directorio del servidor. `path` es relativo a la ubicación
-/// pedida (con la raíz `/` del servidor, la ruta completa sin la barra
-/// inicial), tal y como lo devuelve `/api/fs/list`.
+/// Entry of a server directory. `path` is relative to the requested location
+/// (with the server's `/` root, the full path without the leading slash),
+/// exactly as `/api/fs/list` returns it.
 struct FileEntry: Identifiable, Hashable {
     let path: String
     let isDirectory: Bool
 
     var id: String { path }
 
-    /// Ruta sin la barra final que el servidor añade a los directorios.
+    /// Path without the trailing slash the server adds to directories.
     var normalizedPath: String {
         path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
@@ -19,7 +19,7 @@ struct FileEntry: Identifiable, Hashable {
         return value.isEmpty ? normalizedPath : value
     }
 
-    /// `true` si la entrada cuelga directamente de `parent` (ruta relativa).
+    /// `true` if the entry hangs directly from `parent` (relative path).
     func isChild(of parent: String) -> Bool {
         let normalizedPath = self.normalizedPath
         let normalizedParent = parent.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

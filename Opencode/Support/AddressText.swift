@@ -1,11 +1,11 @@
 import Foundation
 
-/// Reglas de direcciones que comparten el navegador y el emparejamiento: solo
-/// se aceptan http/https, y escribir `ftp://…` o `mailto:…` se rechaza en vez
-/// de convertirse en una dirección con el esquema delante.
+/// Address rules shared by the browser and pairing: only http/https are
+/// accepted, and typing `ftp://…` or `mailto:…` is rejected instead of being
+/// turned into an address with the scheme in front.
 enum AddressText {
-    /// Esquema si el texto empieza por uno explícito (`ftp://…`). Los dos
-    /// puntos de un puerto no cuentan: `localhost:3000` no es un esquema.
+    /// The scheme if the text starts with an explicit one (`ftp://…`). A port's
+    /// two dots do not count: `localhost:3000` is not a scheme.
     static func schemePrefix(_ value: String) -> String? {
         guard let range = value.range(
             of: "^[A-Za-z][A-Za-z0-9+.-]*://",

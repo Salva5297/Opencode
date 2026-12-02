@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Vista previa de un fichero Markdown. Cubre lo habitual de un README
-/// (títulos, párrafos, listas, citas y bloques de código) sin depender de
-/// librerías externas; el texto en línea se interpreta con el propio Markdown
-/// de `AttributedString` y los bloques de código se resaltan con el mismo
-/// resaltador del visor.
+/// Preview of a Markdown file. It covers the usual parts of a README
+/// (headings, paragraphs, lists, quotes and code blocks) without external
+/// libraries; the inline text is interpreted with `AttributedString`'s own
+/// Markdown and code blocks are highlighted with the viewer's highlighter.
 struct MarkdownPreview: View {
     let text: String
 
@@ -29,8 +28,8 @@ struct MarkdownPreview: View {
     }
 }
 
-/// Un bloque de Markdown. Lo comparten la vista previa de un fichero y la
-/// respuesta del agente en el chat, que lo pinta sin contenedor propio.
+/// A Markdown block. Both a file preview and the agent's answer in the chat
+/// share it, and the chat draws it without its own container.
 struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
@@ -115,8 +114,8 @@ struct MarkdownBlockView: View {
     }
 }
 
-/// Bloque de código de un Markdown: resaltado según el lenguaje del fence y
-/// desplazable en horizontal, como en el resto de la app.
+/// Markdown code block: highlighted by the fence's language and horizontally
+/// scrollable, as in the rest of the app.
 private struct MarkdownCodeBlock: View {
     let text: String
     let language: String?

@@ -35,7 +35,7 @@ private struct TabItemView: View {
     let isActive: Bool
     let compact: Bool
 
-    /// Nombre en edición mientras el diálogo de renombrar está abierto.
+    /// Name being edited while the rename dialog is open.
     @State private var draftTitle = ""
     @State private var isRenaming = false
 

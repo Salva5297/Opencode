@@ -1,7 +1,7 @@
 import UIKit
 
-/// Retorno táctil corto para las acciones que confirman algo (emparejar,
-/// abrir una sesión, copiar). Nunca se usa en cada pulsación de tecla.
+/// Short haptic feedback for actions that confirm something (pairing, opening a
+/// session, copying). It is never used on every key press.
 enum Haptics {
     static func tap() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()

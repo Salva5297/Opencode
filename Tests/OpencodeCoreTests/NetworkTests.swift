@@ -119,7 +119,7 @@ final class TailscaleStatusTests: XCTestCase {
     }
 
     func testCurrentReportIsConsistent() {
-        // Sin VPN, el informe dice «no conectado» y no inventa dirección.
+        // Without a VPN, the report says "not connected" and does not invent an address.
         let report = TailscaleStatus.current()
         if !report.connected {
             XCTAssertNil(report.address)
@@ -263,8 +263,8 @@ final class OpenCodeClientTests: XCTestCase {
     }
 
     func testCompactPayloadOnlyCarriesDelivery() throws {
-        // El endpoint solo admite `id` y `delivery`: con un `steer` booleano
-        // respondía 400 y `/compact` no llegaba al servidor.
+        // The endpoint only allows `id` and `delivery`: with a boolean `steer`
+        // it answered 400 and `/compact` never reached the server.
         let payload = OpenCodeClient.compactPayload()
         XCTAssertEqual(Set(payload.keys), ["delivery"])
         XCTAssertEqual(payload["delivery"] as? String, "steer")

@@ -1,11 +1,11 @@
 import Foundation
 
-/// Canjea un enlace de conexión de OpenCode
-/// (`https://…/auth/connect/<código>`) por la cookie de sesión del servidor.
+/// Redeems an OpenCode connect link
+/// (`https://…/auth/connect/<code>`) for the server's session cookie.
 ///
-/// El enlace es de un solo uso y caduca en cinco minutos. El canje se hace con
-/// la sesión compartida, así que la cookie queda en `HTTPCookieStorage.shared`
-/// y la envían tanto las peticiones HTTP como los WebSocket de la app.
+/// The link is single-use and expires in five minutes. It is redeemed with the
+/// shared session, so the cookie ends up in `HTTPCookieStorage.shared` and is
+/// sent by both the app's HTTP requests and its WebSockets.
 enum PairingHandshake {
     enum Failure: LocalizedError {
         case missingCode
@@ -27,8 +27,8 @@ enum PairingHandshake {
         }
     }
 
-    /// Canjea el enlace y deja la cookie guardada. Lanza `Failure` si el código
-    /// no vale o el servidor no responde.
+    /// Redeems the link and leaves the cookie saved. Throws `Failure` if the
+    /// code is not valid or the server does not answer.
     static func redeem(_ raw: String) async throws {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -62,8 +62,8 @@ enum PairingHandshake {
 
         switch http.statusCode {
         case 200..<400:
-            // El servidor fijó la cookie de sesión en la respuesta (o tras sus
-            // redirecciones) y queda en el almacén compartido.
+            // The server set the session cookie in the response (or after its
+            // redirects) and it stays in the shared store.
             return
         case 401, 403:
             throw Failure.expired
@@ -74,7 +74,7 @@ enum PairingHandshake {
         }
     }
 
-    /// El enlace debe llevar al menos un segmento después de `/auth/connect/`.
+    /// The link must carry at least one segment after `/auth/connect/`.
     static func hasCode(_ url: URL) -> Bool {
         let segments = url.path.split(separator: "/").filter { !$0.isEmpty }
         guard segments.count >= 3,
