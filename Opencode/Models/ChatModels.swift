@@ -70,6 +70,16 @@ struct ChatBlock: Identifiable, Hashable {
     var title: String
     var body: String
     var status: Status = .done
+    /// Cuándo empezó el paso y cuándo llegó su último cambio, cuando el
+    /// servidor los publica.
+    var startedAt: Date?
+    var updatedAt: Date?
+    /// Lo que la herramienta dice de su avance: líneas leídas, porcentaje, un
+    /// mensaje suelto.
+    var progress: String?
+    /// El servidor todavía está escribiendo esta parte (`state.status` vale
+    /// `streaming`): se pinta como en curso aunque falte su entrada completa.
+    var isStreaming: Bool = false
 
     var isRunning: Bool {
         if case .running = status { return true }
@@ -468,7 +478,7 @@ enum ChatMessageParser {
 
             switch part["type"]?.stringValue ?? "" {
             case "tool":
-                blocks.append(toolBlock(part, id: id))
+                blocks.append(toolBlock(part, id: id, finished: finished))
 
             case "reasoning":
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
@@ -480,8 +490,9 @@ enum ChatMessageParser {
             }
         }
 
-        // Mientras el mensaje siga abierto, el último paso escrito es el que
-        // se está componiendo: es el que muestra el símbolo de carga.
+        // Mientras el mensaje siga abierto, el último paso escrito es el que se
+        // está componiendo: muestra el símbolo de carga. Un tool en curso ya se
+        // pinta solo, por su estado.
         if !finished, let last = blocks.indices.last,
            blocks[last].kind == .text || blocks[last].kind == .reasoning {
             blocks[last].status = .running
@@ -490,50 +501,91 @@ enum ChatMessageParser {
         return blocks
     }
 
-    private static func toolBlock(_ part: [String: JSONValue], id: String) -> ChatBlock {
+    private static func toolBlock(
+        _ part: [String: JSONValue],
+        id: String,
+        finished: Bool
+    ) -> ChatBlock {
         let name = part["tool"]?.stringValue
             ?? part["name"]?.stringValue
             ?? "herramienta"
         let state = part["state"]
 
-        var lines = inputLines(state?["input"]?.objectValue ?? [:])
+        var lines = inputLines(state?["input"])
+        if let progress = ToolPresentation.progress(state?["metadata"]) {
+            lines.append(progress)
+        }
         if let output = outputText(state?["output"]) {
             lines.append(output)
         }
 
+        // El estado que manda el servidor mientras escribe una llamada es
+        // `streaming`: el paso está en curso, no terminado. Antes caía en el
+        // caso por defecto y se pintaba con su marca de terminado y plegado.
+        let raw = (state?["status"]?.stringValue ?? "").lowercased()
         let status: ChatBlock.Status
-        switch state?["status"]?.stringValue ?? "" {
-        case "error", "failed":
+        var isStreaming = false
+
+        switch raw {
+        case "error", "failed", "failure":
             status = .failed(state?["error"]?["message"]?.stringValue ?? "")
-        case "pending", "running", "started":
+        case "pending", "queued", "running", "started", "streaming", "in_progress":
             status = .running
-        default:
+            isStreaming = raw == "streaming"
+        case "completed", "complete", "success", "done", "finished":
             status = .done
+        default:
+            // Sin estado conocido: si el mensaje sigue abierto, el paso es el
+            // que se está componiendo; si ya se cerró, quedó terminado.
+            status = finished ? .done : .running
         }
+
+        let started = milliseconds(state?["time"]?["start"] ?? state?["time"]?["created"])
+        let updated = milliseconds(state?["time"]?["end"] ?? state?["time"]?["updated"])
 
         return ChatBlock(
             id: id,
             kind: .tool,
             title: name,
             body: lines.joined(separator: "\n"),
-            status: status
+            status: status,
+            startedAt: started,
+            updatedAt: updated,
+            progress: ToolPresentation.progress(state?["metadata"]),
+            isStreaming: isStreaming
         )
     }
 
-    /// Lo que la herramienta recibió, en una línea: el comando o la ruta.
-    private static func inputLines(_ input: [String: JSONValue]) -> [String] {
+    private static func milliseconds(_ value: JSONValue?) -> Date? {
+        guard let value = value?.doubleValue, value > 0 else { return nil }
+        return Date(timeIntervalSince1970: value / 1000)
+    }
+
+    /// Lo que la herramienta recibió, en una línea: el comando o la ruta. Si la
+    /// entrada llega a medias —`state.input` es el JSON que se está
+    /// escribiendo—, se enseña tal cual y no se intenta leer.
+    private static func inputLines(_ input: JSONValue?) -> [String] {
+        guard let input else { return [] }
+
+        if let text = input.stringValue {
+            let collapsed = ToolPresentation.collapsed(text)
+            return collapsed.isEmpty ? [] : [collapsed]
+        }
+
+        guard let object = input.objectValue else { return [] }
+
         let preferred = [
             "command", "filePath", "path", "pattern", "query", "url", "description", "prompt"
         ]
 
         for key in preferred {
-            if let value = input[key]?.stringValue, !value.isEmpty {
+            if let value = object[key]?.stringValue, !value.isEmpty {
                 return [key == "command" ? "$ \(value)" : "\(key): \(value)"]
             }
         }
 
-        for key in input.keys.sorted() {
-            if let value = input[key]?.stringValue, !value.isEmpty {
+        for key in object.keys.sorted() {
+            if let value = object[key]?.stringValue, !value.isEmpty {
                 return ["\(key): \(value)"]
             }
         }

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="260" viewBox="0 0 820 260" font-family="SFMono-Regular, SF Mono, Menlo, monospace">
-  <rect width="820" height="260" fill="#0A0A0A"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="290" viewBox="0 0 820 290" font-family="SFMono-Regular, SF Mono, Menlo, monospace">
+  <rect width="820" height="290" fill="#0A0A0A"/>
 
   <!-- barra de ventana -->
   <path d="M0 8Q0 0 8 0H812Q820 0 820 8V32H0Z" fill="#171717"/>
@@ -11,11 +11,14 @@
   <!-- salida real de swift test -->
   <g font-size="13" xml:space="preserve">
     <text x="20" y="64"><tspan fill="#22C55E">$</tspan><tspan fill="#EDEDED"> swift test</tspan></text>
-    <text x="20" y="88" fill="#A3A3A3">Test Suite 'OpencodeCoreTests.xctest' passed</text>
-    <text x="20" y="110" fill="#A3A3A3">    Executed 140 tests, with 0 failures (0 unexpected) in 0.054 (0.060) seconds</text>
-    <text x="20" y="134" fill="#A3A3A3">Test Suite 'All tests' passed</text>
-    <text x="20" y="156"><tspan fill="#A3A3A3">    Executed 140 tests, with 0 failures (0 unexpected) in 0.054 (0.061) seconds</tspan></text>
-    <text x="20" y="196"><tspan fill="#22C55E">$</tspan><tspan fill="#EDEDED"> </tspan></text>
+    <text x="20" y="88" fill="#A3A3A3">Test Suite 'AgentActivityTests' passed</text>
+    <text x="20" y="110" fill="#A3A3A3">Test Suite 'MarkdownBlockTests' passed</text>
+    <text x="20" y="132" fill="#A3A3A3">Test Suite 'SelfCheckTests' passed</text>
+    <text x="20" y="154" fill="#A3A3A3">Test Suite 'OpencodeCoreTests.xctest' passed</text>
+    <text x="20" y="176" fill="#A3A3A3">    Executed 199 tests, with 0 failures (0 unexpected) in 0.051 (0.061) seconds</text>
+    <text x="20" y="198" fill="#A3A3A3">Test Suite 'All tests' passed</text>
+    <text x="20" y="220"><tspan fill="#A3A3A3">    Executed 199 tests, with 0 failures (0 unexpected) in 0.051 (0.062) seconds</tspan></text>
+    <text x="20" y="256"><tspan fill="#22C55E">$</tspan><tspan fill="#EDEDED"> </tspan></text>
   </g>
-  <rect x="34" y="186" width="9" height="15" fill="#EDEDED"/>
+  <rect x="34" y="246" width="9" height="15" fill="#EDEDED"/>
 </svg>

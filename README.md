@@ -35,6 +35,12 @@ con moderación. El icono es el avatar oficial de OpenCode.
 > Las pantallas de archivos, visor, ajustes y pruebas son representaciones del
 > diseño. La salida de `swift test` es la de la suite del repositorio.
 
+Mientras el agente trabaja, la **barra del turno** se queda fija entre la cabecera
+y la conversación: dice la fase, la acción del momento, cuánto lleva y deja parar.
+Estos son sus estados:
+
+![Estados de la barra del turno](Docs/screenshots/activity.svg)
+
 ## Requisitos
 
 - Xcode 26 o posterior.
@@ -240,20 +246,37 @@ Cada pestaña de chat es una sesión de OpenCode.
   mientras se hace, con su símbolo de carga, y dice el error si falla.
 - Tocar en cualquier otra parte del chat (mensajes, cabecera) cierra el teclado;
   también al arrastrar la conversación.
-- El encabezado muestra el título y el estado: `running` solo mientras el agente
-  trabaja de verdad, `ready` cuando ha terminado, además de `awaiting
-  permission` y `error`. El botón **stop** aparece únicamente mientras hay algo
-  que interrumpir. El estado se corrige también con lo que dice el propio hilo:
-  en cuanto el mensaje del agente llega cerrado y sin pasos en marcha, la
-  sesión pasa a `ready` aunque el aviso de fin del servidor no llegue.
+- El encabezado dice la fase del turno, no solo `running`: **Preparando**,
+  **Razonando**, **Escribiendo respuesta**, **Preparando `bash`**, **`bash` en
+  curso**, **Esperando permiso**, **Esperando formulario**, **Compactando
+  contexto**, **Reintento 2**, **Cerrando turno**, **Error** o **Detenido**; y
+  `ready` cuando no hay nada en marcha. El botón **stop** aparece únicamente
+  mientras hay algo que interrumpir. La fase se corrige también con lo que dice
+  el propio hilo: en cuanto el mensaje del agente llega cerrado y sin pasos en
+  marcha, la sesión pasa a `ready` aunque el aviso de fin del servidor no llegue.
 - El hilo se lee en el orden en que ocurrió: primero tu prompt y después el
   trabajo del agente. El servidor no siempre devuelve los mensajes en orden, así
   que la app los ordena por hora de creación y, cuando dos coinciden, el prompt
   del usuario va antes que la respuesta.
-- Mientras el agente trabaja, el hilo se refresca cada poco y todo lo que hace se
-  ve en directo, con su símbolo de carga: lo que está pensando, cada herramienta
-  que llama y el texto que va escribiendo. Al terminar, los pasos se pliegan
-  solos para dejar limpia la conversación.
+- Mientras el agente trabaja, una barra fija entre la cabecera y la conversación
+  enseña la fase, la acción del momento —el comando, la ruta, el patrón o el
+  error, truncado por el medio—, el tiempo transcurrido, los ficheros tocados y
+  los tokens del paso, y deja **stop** siempre a mano. Se tiñe según el momento:
+  ámbar cuando espera un permiso, un formulario o un reintento, verde al cerrar
+  el turno. Tocar la barra baja al paso en curso; mantenerla pulsada copia su
+  detalle.
+- Los pasos llegan por el flujo de eventos del servidor y se pintan al instante,
+  con su símbolo de carga: lo que el agente piensa, la herramienta que está
+  preparando —con su entrada a medias, tal como se escribe— y el texto que va
+  componiendo. El hilo que devuelve `/message` sigue siendo la verdad: es lo que
+  se lee, se copia y sobrevive a la reconexión, así que se sondea cada 1,5 s
+  mientras el turno corre y el flujo solo rellena lo que aún no ha llegado.
+- Si el servidor lleva más de 20 s sin mandar nada, la barra lo dice —«sin
+  novedades 25 s»— en vez de fingir que el agente sigue trabajando.
+- Al terminar, los pasos se pliegan solos para dejar limpia la conversación.
+- Una herramienta en curso no se pliega: enseña su comando y la salida según va
+  llegando —las últimas 12 líneas, para no arrastrar la vista con 10.000—, con
+  **Ver todo** en una hoja. Si falla, se despliega sola y se tiñe de rojo.
 - Los pasos del agente (razonamiento, herramientas y comandos de shell) son
   bloques plegables: se despliegan solos mientras trabajan y, una vez
   terminados, **un toque en cualquier parte del bloque** los abre o los cierra,
@@ -269,12 +292,19 @@ Cada pestaña de chat es una sesión de OpenCode.
   no lo publica solo se enseñan los tokens usados.
 - Tu prompt y la respuesta del agente son siempre bloques distintos y nunca se
   pliegan: la respuesta se queda a la vista, separada del proceso que la
-  produjo, con su regla azul a la izquierda.
+  produjo, con su regla azul a la izquierda. La respuesta se interpreta como
+  **Markdown** —títulos, listas, citas y bloques de código resaltados— en cuanto
+  el turno se cierra; mientras el agente escribe se ve el texto tal cual, que es
+  lo que cambia.
 - Cuando el agente pide permiso aparece una tarjeta ámbar con **Una vez**,
-  **Siempre** y **Rechazar**.
+  **Siempre** y **Rechazar**. Si espera la respuesta a un formulario del
+  servidor, el chat enseña la pregunta pendiente en un aviso sobre el compositor.
 - Las pestañas inactivas acumulan un contador de mensajes sin leer.
-- Si se cae el flujo de eventos, la app reintenta y resincroniza la pestaña
-  activa al reconectar.
+- La conversación solo se desplaza sola si estás al final del hilo: si has subido
+  a leer, aparece un botón **Nuevos pasos** con la fase en curso y la vista se
+  queda donde estaba.
+- Si se cae el flujo de eventos, la app reintenta con espera creciente y, al
+  reconectar, resincroniza **todas** las pestañas de chat abiertas.
 
 ### Terminal
 
@@ -398,20 +428,21 @@ navegador `⌘`+letra sigue yendo al sistema.
   un toque en otro campo cambia el foco.
 - **Comprobaciones internas**: pruebas de la lógica pura (serialización de
   pestañas, enrutado por `sessionID`, tabla de teclas, URL del navegador, parser
-  de mensajes, códigos QR, servidores guardados, terminal persistente y marcos
-  de control de su WebSocket).
+  de mensajes, reductor de la actividad del turno, Markdown en bloques, códigos
+  QR, servidores guardados, terminal persistente y marcos de control de su
+  WebSocket).
 
 ## Arquitectura
 
 ```
 Opencode/
-  Models/       Tab, ajustes, servidores emparejados, mensajes de chat y PTY
+  Models/       Tab, ajustes, servidores, mensajes y actividad del turno
   Networking/   Cliente HTTP/SSE, WebSocket de PTY y Llavero
   Store/        AppModel (servidores, pestañas, eventos) y espacios de trabajo
-  Chat/         Modelo y vista de la pestaña de chat
+  Chat/         Modelo, barra de actividad y vista de la pestaña de chat
   Terminal/     Tabla de teclas, teclado propio, sesión PTY y vista SwiftTerm
   Browser/      WKWebView, barra de dirección y validación de URL
-  Files/        Navegador de todo el sistema del servidor y visor con resaltado
+  Files/        Árbol del servidor, Markdown en bloques y visor resaltado
   Views/        Raíz adaptativa, pestañas, ajustes, emparejamiento QR y sesiones
   Support/      JSON genérico, tema, háptica, teclado, direcciones y comprobaciones
 Docs/
@@ -443,6 +474,13 @@ Supuestos de la API:
   El modelo y el agente se cambian con `POST` a sus rutas (`{"model": {"id",
   "providerID", "variant"}}` y `{"agent": …}`) y los comandos de barra con
   `{"name", "text"}`.
+- El flujo `/api/event` se filtra por `types` y alimenta la barra del turno:
+  `session.execution.*`, `session.step.*`, `session.text.*`,
+  `session.reasoning.*`, `session.tool.*`, `session.retry.scheduled`,
+  `session.compaction.*`, `permission.*` y `form.*`. Cada evento se reduce a una
+  fase, se descartan los duplicados por `ordinal` y los que llegan tarde, y el
+  hilo sigue mandando: `/api/session/{id}/message` es lo que se lee y lo que
+  sobrevive a una reconexión.
 - Los servidores que ya no publican `/api/info` responden con su web: la app
   comprueba `/api/health` y `/api/location` para la versión y la carpeta por
   defecto.
@@ -467,11 +505,13 @@ navegador, parser de mensajes, lectura de códigos QR y servidores guardados.
 Las pruebas unitarias viven en `Tests/OpencodeCoreTests` y se ejecutan en el Mac
 con `swift test` desde la raíz del repositorio. `Package.swift` compila solo la
 lógica pura (modelos, parsers, cliente HTTP y WebSocket, tabla de teclas, árbol
-de archivos, direcciones y emparejamiento), así que no necesitan simulador ni
-servidor. Cubren pestañas y espacio de trabajo, enlaces de conexión y QR,
-servidores guardados, parser de mensajes, modelos, agentes y comandos de barra,
-la tabla de teclas y las tramas del PTY, el troceado de ficheros, las URL del
-navegador, la detección de Tailscale y las comprobaciones internas de la app.
+de archivos, Markdown, direcciones y emparejamiento), así que no necesitan
+simulador ni servidor. Cubren pestañas y espacio de trabajo, enlaces de conexión
+y QR, servidores guardados, parser de mensajes, la actividad del turno (del
+evento a la fase, con duplicados y eventos fuera de orden), la mezcla del hilo
+con el flujo, Markdown en bloques, modelos, agentes y comandos de barra, la tabla
+de teclas y las tramas del PTY, el troceado de ficheros, las URL del navegador,
+la detección de Tailscale y las comprobaciones internas de la app.
 
 La app se compila con Xcode (esquema **Opencode**). Las pruebas no sustituyen a
 la verificación de la interfaz: el plegable, el teclado Mac y las pantallas solo

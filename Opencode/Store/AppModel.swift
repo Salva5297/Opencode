@@ -432,12 +432,23 @@ final class AppModel: ObservableObject {
         "session.execution.failed",
         "session.execution.interrupted",
         "session.step.started",
+        "session.step.first-token",
         "session.step.ended",
+        "session.step.failed",
+        "session.text.started",
         "session.text.delta",
+        "session.text.ended",
+        "session.reasoning.started",
         "session.reasoning.delta",
+        "session.reasoning.ended",
+        "session.tool.input.started",
+        "session.tool.input.delta",
+        "session.tool.input.ended",
         "session.tool.called",
+        "session.tool.progress",
         "session.tool.success",
         "session.tool.failed",
+        "session.retry.scheduled",
         "session.compaction.started",
         "session.compaction.delta",
         "session.compaction.ended",
@@ -445,6 +456,9 @@ final class AppModel: ObservableObject {
         "session.renamed",
         "permission.asked",
         "permission.replied",
+        "form.created",
+        "form.replied",
+        "form.cancelled",
         "pty.created",
         "pty.updated",
         "pty.exited",
@@ -454,11 +468,22 @@ final class AppModel: ObservableObject {
     private static let runningEvents: Set<String> = [
         "session.execution.started",
         "session.step.started",
+        "session.step.first-token",
+        "session.step.failed",
+        "session.text.started",
         "session.text.delta",
+        "session.text.ended",
+        "session.reasoning.started",
         "session.reasoning.delta",
+        "session.reasoning.ended",
+        "session.tool.input.started",
+        "session.tool.input.delta",
+        "session.tool.input.ended",
         "session.tool.called",
+        "session.tool.progress",
         "session.tool.success",
         "session.tool.failed",
+        "session.retry.scheduled",
         "session.compaction.started",
         "session.compaction.delta"
     ]
@@ -491,7 +516,7 @@ final class AppModel: ObservableObject {
                 self.eventsConnected = connected
 
                 if connected && !wasConnected {
-                    Task { await self.resyncActiveChat() }
+                    Task { await self.resyncChats() }
                 }
 
                 if !connected, let message {
@@ -516,22 +541,25 @@ final class AppModel: ObservableObject {
             return
         }
 
+        guard let sessionID = event.sessionID, let chat = chats[sessionID] else {
+            return
+        }
+
+        // El reductor puro se queda con el payload entero: decide la fase del
+        // turno y el paso en curso. Los avisos de abajo solo arrancan o paran
+        // el sondeo del hilo.
+        chat.apply(event: event)
+
         if event.type == "permission.asked" {
-            handlePermissionAsked(event)
+            handlePermissionAsked(event, chat: chat)
             return
         }
 
         if event.type == "permission.replied" {
-            if let sessionID = event.sessionID, let chat = chats[sessionID] {
-                if let id = event.payload["data"]?["id"]?.stringValue
-                    ?? event.payload["data"]?["requestID"]?.stringValue {
-                    chat.removePermission(id: id)
-                }
+            if let id = event.payload["data"]?["id"]?.stringValue
+                ?? event.payload["data"]?["requestID"]?.stringValue {
+                chat.removePermission(id: id)
             }
-            return
-        }
-
-        guard let sessionID = event.sessionID, let chat = chats[sessionID] else {
             return
         }
 
@@ -582,25 +610,26 @@ final class AppModel: ObservableObject {
     }
 
     private func finishChatRun(_ chat: ChatSessionModel) {
-        chat.markIdle()
         Task {
+            // Primero se relee el hilo y después se suelta el turno: así el
+            // paso que se estaba viendo no desaparece mientras llega el
+            // mensaje final del servidor.
             await refreshChat(chat.sessionID, countUnread: !isActiveChat(chat.sessionID))
+            chat.markIdle()
             if let client {
                 await chat.refreshPermissions(client: client)
             }
         }
     }
 
-    private func handlePermissionAsked(_ event: ServerEvent) {
-        guard let sessionID = event.sessionID, let chat = chats[sessionID] else { return }
-
+    private func handlePermissionAsked(_ event: ServerEvent, chat: ChatSessionModel) {
         let data = event.payload["data"]
         var value = data ?? .null
         if value.objectValue == nil {
             value = event.payload
         }
 
-        guard let permission = PermissionRequest.parse(value, sessionID: sessionID) else { return }
+        guard let permission = PermissionRequest.parse(value, sessionID: chat.sessionID) else { return }
         chat.addPermission(permission)
     }
 
@@ -621,67 +650,40 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Mientras el agente trabaja se refresca el hilo cada poco para que se vea
-    /// el proceso: lo que piensa, lo que ejecuta y sus símbolos de carga.
-    ///
-    /// No es un *debounce*: antes cada evento lo posponía, así que una
-    /// ejecución que no paraba de mandar deltas no llegaba a refrescar nunca y
-    /// en el chat solo aparecía el resultado final, de golpe.
+    /// Sondeo del hilo mientras el turno corre. El flujo de eventos pinta la
+    /// fase y el paso del momento; `/message` sigue siendo la verdad del hilo
+    /// (lo que se lee, se copia y sobrevive a la reconexión), así que se pide
+    /// cada 1,5 s. Antes eran 400 ms por evento y, con un turno que no paraba
+    /// de mandar deltas, no llegaba a refrescar nunca.
     private func scheduleRefresh(sessionID: String) {
         guard refreshTasks[sessionID] == nil else { return }
 
         refreshTasks[sessionID] = Task { [weak self] in
-            var previous = ""
-            var quiet = 0
-
             while !Task.isCancelled {
-                // Si el hilo lleva un rato sin cambiar, se sondea más despacio.
-                let wait: UInt64 = quiet >= 10 ? 1_500_000_000 : 400_000_000
-                try? await Task.sleep(nanoseconds: wait)
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
                 guard let self, !Task.isCancelled else { return }
-
-                await self.refreshChat(sessionID, countUnread: false)
-
-                let current = self.chatSignature(sessionID)
-                quiet = current == previous ? quiet + 1 : 0
-                previous = current
-
-                // Al terminar (o al pedir permiso) para el sondeo; el siguiente
-                // evento que vuelva a arrancar el agente lo pone otra vez.
                 guard let chat = self.chats[sessionID], chat.status.isRunning else { break }
 
-                // Ni un cambio en un buen rato y ningún paso en marcha: el
-                // turno ya terminó y el aviso de fin no llegó. Se suelta el
-                // estado para que no se quede el símbolo de carga para siempre.
-                if quiet >= 30, !chat.messages.contains(where: \.hasRunningStep) {
-                    chat.markIdle()
-                    break
-                }
+                await self.refreshChat(sessionID, countUnread: false)
             }
 
             self?.refreshTasks[sessionID] = nil
         }
     }
 
-    /// Firma barata de lo que enseña un chat, para saber si el sondeo trae algo
-    /// nuevo o solo repite lo mismo.
-    private func chatSignature(_ sessionID: String) -> String {
-        guard let chat = chats[sessionID] else { return "" }
-        let last = chat.messages.last
-        return [
-            String(chat.messages.count),
-            last?.id ?? "",
-            String(last?.text.count ?? 0),
-            String(last?.blocks.count ?? 0),
-            String(last?.blocks.last?.body.count ?? 0),
-            String(last?.isFinished ?? true)
-        ].joined(separator: "-")
-    }
+    /// Al reconectar se resincronizan **todas** las pestañas de chat abiertas,
+    /// no solo la visible: el flujo se pudo perder mientras estaban en segundo
+    /// plano.
+    private func resyncChats() async {
+        guard let client else { return }
 
-    private func resyncActiveChat() async {
-        guard let sessionID = activeTab?.tab.chatSessionID else { return }
-        await refreshChat(sessionID, countUnread: false)
-        if let chat = chats[sessionID], let client {
+        for item in tabs {
+            guard case .chat(let sessionID) = item.tab,
+                  let chat = chats[sessionID]
+            else {
+                continue
+            }
+            await chat.refresh(client: client)
             await chat.refreshPermissions(client: client)
         }
     }

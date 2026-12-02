@@ -10,6 +10,7 @@ import PackageDescription
 /// necesita, al proyecto de Xcode sigue entrando solo (es un grupo
 /// sincronizado).
 let coreSources = [
+    "Models/AgentActivity.swift",
     "Models/ChatModels.swift",
     "Models/ConnectionSettings.swift",
     "Models/FileModels.swift",
@@ -24,6 +25,7 @@ let coreSources = [
     "Networking/TailscaleStatus.swift",
     "Browser/BrowserURL.swift",
     "Files/FilesTreeModel.swift",
+    "Files/MarkdownBlocks.swift",
     "Files/TextLayout.swift",
     "Store/WorkspacePersistence.swift",
     "Support/AddressText.swift",
@@ -47,6 +49,7 @@ let package = Package(
                 // pueden compilar para macOS: quedan fuera del paquete.
                 "OpencodeApp.swift",
                 "Browser/BrowserPane.swift",
+                "Chat/AgentActivityBar.swift",
                 "Chat/ChatPane.swift",
                 "Chat/ChatSessionModel.swift",
                 "Files/FileDocument.swift",

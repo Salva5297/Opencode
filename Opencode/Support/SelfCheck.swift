@@ -371,6 +371,66 @@ enum SelfCheck {
                 return table.lines.count == all.count
                     && table.lines.first == "# Título"
                     && table.lines.last == "texto"
+            },
+            check("Herramienta en streaming: se pinta en curso") {
+                let data = Data("""
+                {"data":[{"id":"m","type":"assistant","time":{"created":1},"content":[
+                  {"id":"t1","type":"tool","tool":"bash","state":{"status":"streaming","input":"{\\"command\\":\\"bun te"}}
+                ]}]}
+                """.utf8)
+                guard let block = ChatMessageParser.messages(from: data).first?.blocks.first else {
+                    return false
+                }
+                return block.isRunning && block.isStreaming && block.body.contains("bun te")
+            },
+            check("Actividad: la herramienta se prepara y luego corre") {
+                var activity = AgentActivity()
+                var parts: [LivePart] = []
+
+                if let started = ServerEvent(json: """
+                {"type":"session.tool.input.started","data":{"sessionID":"s","tool":"bash","callID":"c1"}}
+                """) {
+                    AgentActivityReducer.apply(started, to: &activity, parts: &parts)
+                }
+                guard case .preparingTool(let preparing) = activity.phase else { return false }
+
+                if let called = ServerEvent(json: """
+                {"type":"session.tool.called","data":{"sessionID":"s","tool":"bash","callID":"c1","input":{"command":"sleep 5"}}}
+                """) {
+                    AgentActivityReducer.apply(called, to: &activity, parts: &parts)
+                }
+                guard case .runningTool(let running) = activity.phase else { return false }
+
+                return preparing == "bash"
+                    && running == "bash"
+                    && activity.detail == "$ sleep 5"
+                    && parts.count == 1
+                    && parts.first?.status == .running
+            },
+            check("Mezcla: el mensaje cerrado del servidor gana al flujo") {
+                let data = Data("""
+                {"data":[{"id":"a","type":"assistant","time":{"created":1,"completed":2},
+                  "content":[{"type":"text","text":"listo"}]}]}
+                """.utf8)
+                let messages = ChatMessageParser.messages(from: data)
+                let live = [LivePart(id: "a-0", kind: .text, text: "listo del flujo")]
+                return ChatOverlay.isSettled(messages)
+                    && ChatOverlay.merge(messages, live: live, active: true) == messages
+            },
+            check("Markdown: títulos, listas y código") {
+                let blocks = MarkdownBlock.parse("""
+                # Título
+                - uno
+                - dos
+
+                ```swift
+                let x = 1
+                ```
+                """)
+                return blocks.count == 4
+                    && blocks.first == .heading(1, "Título")
+                    && blocks[1] == .bullet(0, "uno")
+                    && blocks[3] == .code("swift", "let x = 1")
             }
         ]
     }

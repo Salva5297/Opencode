@@ -8,14 +8,37 @@ struct ChatPane: View {
     /// Modificadores armados en la barra del teclado del chat.
     @State private var armed: Set<TerminalKeyboardModifier> = []
 
+    /// El usuario está leyendo el final del hilo: solo entonces se le sigue.
+    @State private var isNearBottom = true
+    /// Pasos llegados mientras el usuario leía más arriba.
+    @State private var pendingSteps = 0
+    /// Petición de bajar al final (toque en la barra de actividad).
+    @State private var scrollRequest = 0
+
     var body: some View {
         VStack(spacing: 0) {
             header
+
+            // El turno en curso se ve siempre, aunque el hilo esté desplazado
+            // arriba: la fase, la acción de ahora, el tiempo y el stop.
+            if chat.activity.isActive {
+                OCDivider()
+                AgentActivityBar(chat: chat) {
+                    Task { await app.interrupt(sessionID: chat.sessionID) }
+                } onFocus: {
+                    scrollRequest += 1
+                }
+            }
+
             OCDivider()
             transcript
 
             if !chat.permissions.isEmpty {
                 permissionsBar
+            }
+
+            if chat.activity.phase.isWaitingForm {
+                formBanner
             }
 
             if !slashMatches.isEmpty {
@@ -80,7 +103,7 @@ struct ChatPane: View {
                         emptyState
                     }
 
-                    ForEach(chat.messages) { message in
+                    ForEach(chat.transcript) { message in
                         ChatMessageRow(message: message)
                             .id(message.id)
                     }
@@ -102,15 +125,74 @@ struct ChatPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
+            // Se sigue el hilo solo si el usuario está abajo: leer arriba no
+            // puede acabar con la vista arrastrada al final a cada paso.
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height
+                    - geometry.contentOffset.y
+                    - geometry.containerSize.height < 80
+            } action: { _, near in
+                isNearBottom = near
+                if near { pendingSteps = 0 }
+            }
             .onChange(of: scrollSignature) { _, _ in
+                guard isNearBottom || chat.messages.last?.role == .user else {
+                    if chat.activity.isActive { pendingSteps += 1 }
+                    return
+                }
+                pendingSteps = 0
                 withAnimation(.easeOut(duration: 0.18)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
+            .onChange(of: scrollRequest) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
             }
             .onAppear {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
+            .overlay(alignment: .bottomTrailing) {
+                if pendingSteps > 0 {
+                    newStepsButton(proxy)
+                }
+            }
         }
+    }
+
+    /// Aviso de que el turno avanza mientras el usuario lee más arriba.
+    private func newStepsButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            pendingSteps = 0
+            Haptics.tap()
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 9, weight: .bold))
+
+                Text(
+                    chat.activity.isActive
+                        ? "\(app.t("Nuevos pasos", "New steps")) · \(chat.activity.title)"
+                        : app.t("Nuevos pasos", "New steps")
+                )
+                .font(OCTheme.mono(10, weight: .medium))
+                .lineLimit(1)
+            }
+            .foregroundStyle(OCTheme.canvas)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(OCTheme.textBright)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+        .accessibilityLabel(app.t("Bajar a los pasos nuevos", "Jump to the new steps"))
     }
 
     /// Cambia con cada trozo nuevo del hilo (texto, paso o estado), no solo
@@ -149,6 +231,44 @@ struct ChatPane: View {
             .padding(10)
         }
         .background(OCTheme.canvas)
+        .overlay(alignment: .top) { OCDivider() }
+    }
+
+    /// El agente espera una respuesta a un formulario del servidor: se dice
+    /// cuál es la pregunta para que el turno no parezca colgado.
+    private var formBanner: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "list.bullet.rectangle")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(OCTheme.amber)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.t("Esperando formulario", "Waiting for a form"))
+                    .font(OCTheme.mono(9, weight: .semibold))
+                    .textCase(.uppercase)
+                    .tracking(1)
+                    .foregroundStyle(OCTheme.amber)
+
+                if !chat.activity.detail.isEmpty {
+                    Text(chat.activity.detail)
+                        .font(OCTheme.mono(11))
+                        .foregroundStyle(OCTheme.textPrimary)
+                        .lineLimit(3)
+                }
+
+                Text(app.t(
+                    "Contéstalo desde la sesión del servidor.",
+                    "Answer it from the server session."
+                ))
+                .font(OCTheme.mono(9))
+                .foregroundStyle(OCTheme.textMuted)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.amber.opacity(0.08))
         .overlay(alignment: .top) { OCDivider() }
     }
 
@@ -589,9 +709,13 @@ struct ChatPane: View {
         !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !chat.isSending
     }
 
-    /// «running» solo mientras el agente trabaja de verdad; en cuanto termina,
-    /// la sesión queda «ready» y el botón de parar desaparece.
+    /// La cabecera dice la fase del turno, no solo «running»: importa si el
+    /// agente está razonando, escribiendo o esperando un permiso.
     private var statusLabel: String {
+        if chat.activity.isActive {
+            return chat.activity.title.lowercased()
+        }
+
         switch chat.status {
         case .running:
             return "running"
@@ -605,6 +729,21 @@ struct ChatPane: View {
     }
 
     private var statusColor: Color {
+        if chat.activity.isActive {
+            switch chat.activity.phase.tone {
+            case .warning:
+                return OCTheme.amber
+            case .error:
+                return OCTheme.red
+            case .success:
+                return OCTheme.green
+            case .muted:
+                return OCTheme.textMuted
+            case .neutral:
+                return OCTheme.textSecondary
+            }
+        }
+
         switch chat.status {
         case .running:
             return OCTheme.amber
@@ -694,7 +833,7 @@ struct ChatMessageRow: View {
             }
 
             if !answerText.isEmpty {
-                ChatAnswerBlock(text: answerText)
+                ChatAnswerBlock(text: answerText, isFinished: message.isFinished)
             }
 
             timestampLabel
@@ -761,10 +900,20 @@ struct ChatStepView: View {
     let block: ChatBlock
 
     /// Lo que eligió el usuario. `nil` sigue la regla automática: desplegado
-    /// mientras el paso trabaja, plegado cuando ya terminó.
+    /// mientras el paso trabaja o ha fallado, plegado cuando ya terminó.
     @State private var toggled: Bool?
+    /// La salida entera, a pantalla completa.
+    @State private var showsFullBody = false
 
-    private var isExpanded: Bool { toggled ?? block.isRunning }
+    private var isExpanded: Bool { toggled ?? (block.isRunning || block.isFailed) }
+
+    /// Una salida larga no se pinta entera mientras corre: se ven las últimas
+    /// líneas y el resto, en una hoja.
+    private var isLong: Bool { block.body.count > 900 }
+
+    private var visibleBody: String {
+        isLong ? ToolPresentation.tail(block.body, lines: 12) : block.body
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -773,13 +922,13 @@ struct ChatStepView: View {
             if isExpanded, !block.body.isEmpty {
                 // El cuerpo no se selecciona a mano: los toques pliegan el
                 // bloque, y su texto se copia entero desde el menú.
-                Text(block.body)
+                Text(visibleBody)
                     .font(OCTheme.mono(11))
                     .foregroundStyle(OCTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, isLong ? 4 : 8)
                     .contextMenu {
                         Button {
                             UIPasteboard.general.string = block.body
@@ -788,6 +937,18 @@ struct ChatStepView: View {
                             Label(app.t("Copiar", "Copy"), systemImage: "doc.on.doc")
                         }
                     }
+
+                if isLong {
+                    Button {
+                        showsFullBody = true
+                    } label: {
+                        Label(app.t("Ver todo", "View all"), systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(OCTheme.mono(9, weight: .semibold))
+                    }
+                    .buttonStyle(OCGhostButtonStyle())
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -806,9 +967,32 @@ struct ChatStepView: View {
         )
         .onTapGesture { toggle() }
         .animation(.easeInOut(duration: 0.18), value: block.isRunning)
+        .sheet(isPresented: $showsFullBody) { fullBodySheet }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(app.t("Pliega o despliega el bloque.", "Collapses or expands the block."))
+    }
+
+    /// La salida entera del paso, sin recortes.
+    private var fullBodySheet: some View {
+        NavigationStack {
+            ScrollView {
+                Text(block.body)
+                    .font(OCTheme.mono(11))
+                    .foregroundStyle(OCTheme.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            }
+            .background(OCTheme.canvas)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(app.t("Listo", "Done")) { showsFullBody = false }
+                }
+            }
+        }
     }
 
     private func toggle() {
@@ -904,6 +1088,9 @@ struct ChatStepView: View {
 struct ChatAnswerBlock: View {
     @EnvironmentObject private var app: AppModel
     let text: String
+    /// La respuesta ya está cerrada: su Markdown se puede interpretar. Mientras
+    /// el agente escribe se pinta el texto tal cual, que es lo que cambia.
+    var isFinished: Bool = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -914,16 +1101,48 @@ struct ChatAnswerBlock: View {
             VStack(alignment: .leading, spacing: 6) {
                 OCEyebrow(text: app.t("Respuesta", "Answer"))
 
-                Text(text)
-                    .font(OCTheme.mono(13))
-                    .foregroundStyle(OCTheme.textPrimary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if isFinished {
+                    ChatAnswerMarkdown(text: text)
+                } else {
+                    Text(text)
+                        .font(OCTheme.mono(13))
+                        .foregroundStyle(OCTheme.textPrimary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// La respuesta interpretada como Markdown. Se analiza una vez por texto: el
+/// hilo se sondea cada 1,5 s y no se puede volver a trocear en cada refresco.
+private struct ChatAnswerMarkdown: View {
+    let text: String
+
+    @State private var blocks: [MarkdownBlock] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if blocks.isEmpty {
+                Text(text)
+                    .font(OCTheme.mono(13))
+                    .foregroundStyle(OCTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(Array(blocks.enumerated()), id: \.offset) { item in
+                    MarkdownBlockView(block: item.element)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+        .task(id: text) {
+            blocks = MarkdownBlock.parse(text)
+        }
     }
 }
 

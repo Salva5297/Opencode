@@ -34,11 +34,67 @@ final class ChatSessionModel: ObservableObject {
     @Published var model: ModelRef?
     @Published var isSwitching = false
 
+    /// Lo que el agente está haciendo ahora mismo, reducido de los eventos del
+    /// servidor. Es la barra de actividad y lo que dice la pestaña.
+    @Published private(set) var activity = AgentActivity()
+    /// Los pasos que están llegando por el flujo y que el hilo todavía no trae.
+    @Published private(set) var liveParts: [LivePart] = []
+
+    /// Estado autoritativo del turno. Se publica copiado, como mucho cada 50 ms,
+    /// para que un token no invalide la vista ni una vez.
+    private var activityState = AgentActivity()
+    private var partsState: [LivePart] = []
+    private var flushTask: Task<Void, Never>?
+
     var onTitleChange: ((String) -> Void)?
 
     init(sessionID: String, title: String? = nil) {
         self.sessionID = sessionID
         self.title = title ?? "Sesión"
+    }
+
+    /// El hilo con los pasos del flujo encima. `messages` sigue siendo la
+    /// verdad del servidor; esto solo rellena lo que aún no ha llegado.
+    var transcript: [ChatMessage] {
+        ChatOverlay.merge(
+            messages,
+            live: liveParts,
+            active: activity.isActive,
+            messageID: activity.messageID
+        )
+    }
+
+    /// Un evento del servidor: se reduce al estado del turno. Los duplicados y
+    /// los que llegan tarde los descarta el propio reductor.
+    func apply(event: ServerEvent) {
+        AgentActivityReducer.apply(event, to: &activityState, parts: &partsState)
+        schedulePublish()
+    }
+
+    /// Publica lo que el reductor ha juntado, sin una actualización por token.
+    private func schedulePublish() {
+        guard flushTask == nil else { return }
+
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.flushTask = nil
+            self.publishActivity()
+        }
+    }
+
+    private func publishActivity() {
+        if activity != activityState { activity = activityState }
+        if liveParts != partsState { liveParts = partsState }
+    }
+
+    /// Suelta los pasos del flujo: manda el hilo.
+    func clearLive() {
+        flushTask?.cancel()
+        flushTask = nil
+        activityState = AgentActivity()
+        partsState = []
+        publishActivity()
     }
 
     func refresh(client: OpenCodeClient) async {
@@ -49,9 +105,20 @@ final class ChatSessionModel: ObservableObject {
             loaded = true
             lastError = nil
             settleCompaction()
+            reconcileLive()
             reconcileStatus()
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// El hilo ya cerró el mensaje del turno: el flujo sobra y se tira. Se
+    /// compara con el id del mensaje en curso para no soltar el turno nuevo
+    /// porque el anterior esté cerrado.
+    private func reconcileLive() {
+        guard !partsState.isEmpty, let messageID = activityState.messageID else { return }
+        if messages.contains(where: { $0.id == messageID && $0.isFinished }) {
+            clearLive()
         }
     }
 
@@ -154,6 +221,7 @@ final class ChatSessionModel: ObservableObject {
             // el mensaje del agente, así que se marca en marcha al leer el
             // hilo, no antes (así la lectura no lo deja en «ready»).
             status = .running
+            markTurnStarted()
         } catch {
             lastError = error.localizedDescription
         }
@@ -176,6 +244,7 @@ final class ChatSessionModel: ObservableObject {
             compactionBaseline = messages.last(where: { $0.compaction != nil })?.id
             isCompacting = true
             status = .running
+            markTurnStarted()
             await refresh(client: client)
         } catch {
             lastError = error.localizedDescription
@@ -228,6 +297,22 @@ final class ChatSessionModel: ObservableObject {
         lastError = nil
     }
 
+    /// El turno arranca en la app antes de que el servidor lo anuncie: la barra
+    /// dice «Preparando» desde el primer instante, sin hueco vacío.
+    func markTurnStarted() {
+        guard !activityState.isActive else { return }
+
+        var fresh = AgentActivity()
+        fresh.startedAt = Date()
+        fresh.lastEventAt = Date()
+        fresh.agent = agentID
+        fresh.model = model
+        fresh.signals.starting = true
+        activityState = fresh
+        partsState = []
+        publishActivity()
+    }
+
     func markIdle() {
         if permissions.isEmpty {
             status = .idle
@@ -236,5 +321,6 @@ final class ChatSessionModel: ObservableObject {
         // esperar para que no quede el símbolo de carga para siempre.
         isCompacting = false
         compactionBaseline = nil
+        clearLive()
     }
 }
