@@ -229,10 +229,28 @@ Each chat tab is an OpenCode session.
 
 - Type in the bottom composer and press the arrow (or Return) to send.
 - Above the composer, three menus choose what the server uses: **agent**
-  (`build`, `plan` and any you add), **model** (the ones the server publishes,
-  grouped by provider) and **power level** (`default`, `low`, `high`, `max`…),
-  which appears only if the model has variants. The change is sent to the server
-  and applies to the following turns.
+  (every agent the server publishes: `build`, `plan` and the ones you install,
+  with the subagents in a section of their own and **Reload agents** at the
+  end), **model** (the ones the server publishes, grouped by provider) and
+  **power level** (`default`, `low`, `high`, `max`…), which appears only if
+  the model has variants. The change is sent to the server and applies to the
+  following turns. A new chat is created already on the agent, model and power
+  level used last: they travel in `POST /api/session` and, if the server
+  ignored them, are applied afterwards with their own routes.
+- The catalogue (models, agents and commands) is read when the app opens, when
+  it comes back to the foreground, when a chat is opened (at most every 8 s) and
+  when the server announces a change (`agent.updated`, `model.updated`,
+  `provider.updated`, `config.updated`, `location.shutdown`): an agent installed
+  with the app open appears without restarting it. The agents are read for the
+  app's folder and for the server's own, and both lists are merged, because a
+  server loads a location's agents only for that location and the first answer
+  can carry the built-ins alone.
+- The event stream asks only for event names the server knows: `GET /api/event`
+  accepts its list of types and answers **400** with anything else (the old
+  `location.reload` did, leaving the app with no events at all and «No se pudo
+  abrir el flujo de eventos» in **Server → Acciones**). If a server still
+  refuses the list, the stream is opened again with no filter and the app sorts
+  what arrives.
 - Type `/` in the composer (or tap the slash button) and the list of the
   server's slash commands appears with their description, next to the app's own:
   **/compact** (compacts the conversation) and **/new** (opens a session).
@@ -268,10 +286,24 @@ Each chat tab is an OpenCode session.
   half-written input, exactly as it is typed— and the text it is composing. The
   thread that `/message` returns is still the truth: it is what is read, copied
   and survives a reconnection, so it is polled every 1.5 s while the turn runs
-  and the stream only fills in what has not arrived yet.
+  **and until its answer is in the thread**, even if the end notice is missed,
+  and the stream only fills in what has not arrived yet. The thread is asked
+  newest first (`order=desc&limit=200`), so a long conversation still gets its
+  new messages.
+- Each turn carries its number: the end notice of a finished turn never closes
+  the next one, which used to leave every other turn «en espera» with no
+  result until another prompt was sent. The stream and the notice are left
+  behind when a turn starts.
 - If the server sends nothing for more than 20 s, the bar says so —"no news 25 s"
   — instead of pretending the agent is still working.
 - When it ends, the steps fold on their own to leave the conversation clean.
+- The end notice may arrive **before the final message**: the thread is read a
+  few more times, a little apart (up to 20 s, saying **Finishing**), and the
+  turn is not released until it carries the answer. A message that arrives with
+  nothing written yet closes nothing. What already came through the stream stays
+  on screen until the thread has it, so a turn is never shown finished with
+  nothing in it; if the server never sends it, the chat says so instead of
+  staying silent. A turn that failed or was stopped does not wait.
 - A running tool does not fold: it shows its command and the output as it
   arrives —the last 12 lines, so it does not drag the view with 10,000—, with
   **View all** in a sheet. If it fails, it expands on its own and turns red.
@@ -290,9 +322,10 @@ Each chat tab is an OpenCode session.
   the 2 pt rule under the chat's title (see [Design](#design)).
 - Your prompt and the agent's answer are always separate blocks and never fold:
   the answer stays in view, apart from the process that produced it, with its blue
-  rule on the left. The answer is interpreted as **Markdown** —headings, lists,
-  quotes and highlighted code blocks— as soon as the turn closes; while the agent
-  writes, the text is shown as is, which is what changes.
+  rule on the left. The answer is **always** interpreted as Markdown —headings,
+  lists, quotes and highlighted code blocks—, like the preview of a file: while
+  the agent writes it is split a moment after the last change, and at once when
+  the turn closes.
 - When the agent asks for permission an amber card appears with **Once**,
   **Always** and **Reject**. If it is waiting for the answer to a server form,
   the chat shows the pending question in a notice above the composer.
@@ -324,6 +357,18 @@ changed before it is sent.
 - What is said is text: the app still sends it to the server as a message, so
   the agent is asked the same way as with the keyboard.
 
+### Turn notifications
+
+When a turn ends with the app in the background —or closed, until iOS suspends
+scheduling—, a notification says so with the chat's name: that the agent has
+finished, that it failed or that it was stopped, and tapping it opens that
+conversation. The chat on screen is not announced, because its end is already
+seen there.
+
+- **Settings → Agent permissions** turns these notifications on or off (on by
+  default, with its own switch next to the permissions'); turning them on asks
+  iOS for permission to show them.
+
 ### Permission notifications
 
 When the agent asks for permission, a notification with **Once**, **Always** and
@@ -343,7 +388,32 @@ the permission stays in the chat card, next to the ones answered from the app.
   which the app does not have.
 - **Settings → Agent permissions** turns these notifications on or off (on by
   default). Turning them on asks iOS for permission to show them; if the user
-  has denied it, they have to allow it in iOS Settings.
+  has denied it, the section says so and offers the way to the iOS settings,
+  instead of a switch that is on with nothing ever arriving.
+
+### The turn in the Dynamic Island
+
+While the agent works, the turn also lives outside the app: the Dynamic Island
+and the Lock Screen say what it is doing, the action of the moment, how long it
+has been and how many files it has touched. Tapping it opens the chat that turn
+belongs to.
+
+- It is a **Live Activity**, started by the app when the agent begins working
+  while the app is open, because iOS does not let a suspended app start one.
+  It is kept in step from then on: a new state at most every 1.5 s, and at once
+  when the phase changes. The island counts the time on its own.
+- When the turn ends the card says how it went (finished, stopped, error) and
+  **stays** in the island and on the Lock Screen until the user taps it or opens
+  the app; the app ends the finished cards when it is opened. It used to go away
+  on its own after a few seconds, before it could be read.
+- With two chats working at once the island follows the turn that started last,
+  and it does not jump from one to the other on every step.
+- The widget extension (`OpencodeWidgets`) draws it and the type the app and the
+  extension share lives in the `TurnActivityKit` package: `ActivityAttributes`
+  has to be one definition both compile against, and a copy in each target
+  fails silently in the widget.
+- **Settings → Dynamic Island and Lock Screen** says whether iOS has Live
+  Activities turned off for the app, and offers the way to the iOS settings.
 
 ### Terminal
 
@@ -458,7 +528,10 @@ In terminal tabs the control shortcuts go to the PTY; in chat and browser
 - Default folder for sessions and terminals.
 - File tree root: the folder **Files** opens in and the limit up to which you can
   go up with `..`.
-- Test connection and server version.
+- Test connection and server version, next to how much the server publishes
+  right now (agents, models and commands) and **Reload**: with an agent that the
+  chat does not list, it says whether the server leaves it out or the app does
+  not read it.
 - Shortcut list.
 - A tap outside a text field (or dragging the list) dismisses the keyboard; a tap
   in another field moves the focus.
@@ -509,13 +582,29 @@ API assumptions:
   model and the agent are changed with `POST` to their routes (`{"model": {"id",
   "providerID", "variant"}}` and `{"agent": …}`) and slash commands with
   `{"name", "text"}`.
+- `GET /api/agent` answers `{"location": {"directory": …}, "data": […]}` with
+  **every** agent it registered for that location: the built-ins (`build` and
+  `plan`, the subagents `general` and `explore`, the hidden `title`, `summary`
+  and `compaction`), the project's `.opencode/agent(s)` files, `opencode.json`,
+  the global folder and the plugins. The agent a session with no selection uses
+  comes first; `mode` is `primary`, `subagent` or `all`, and only `hidden` keeps
+  an agent out of the menus. The server never filters: it lists the subagents,
+  which the app shows in a section apart, and it only takes
+  `location[directory]`, so the app merges the app's folder with the server's
+  own.
+- `POST /api/session` takes `agent`, `model` (with its `variant`) and
+  `location`: a new session is created already on the last used selection.
+  `GET /api/session/{id}` answers its `agent` and `model` when it has one.
 - The `/api/event` stream is filtered by `types` and feeds the turn bar:
   `session.execution.*`, `session.step.*`, `session.text.*`,
   `session.reasoning.*`, `session.tool.*`, `session.retry.scheduled`,
   `session.compaction.*`, `permission.*` and `form.*`. Each event is reduced to a
   phase, duplicates are discarded by `ordinal` as are the ones that arrive late,
   and the thread still rules: `/api/session/{id}/message` is what is read and
-  what survives a reconnection.
+  what survives a reconnection. `agent.updated`, `model.updated`,
+  `provider.updated`, `config.updated` and `location.reload` read the catalogue
+  again, and `session.agent.selected` and `session.model.selected` put the chat's
+  menus in line with a selection another client made.
 - Servers that no longer publish `/api/info` answer with their web page: the app
   checks `/api/health` and `/api/location` for the version and the default
   folder.
@@ -566,9 +655,13 @@ conversations.
 
 - Each message and each step is drawn again **only when it changed**: publishing
   the same value does not rebuild the whole conversation.
-- The answer is read as Markdown **once and off the main thread**; the turn bar
-  and the steps only show the beginning or the last 12 lines, never the whole
-  block.
+- The answer is read as Markdown **off the main thread**, once per change and
+  a moment after the last one while the agent writes; the turn bar and the steps
+  only show the beginning or the last 12 lines, never the whole block.
+- The thread rules the stream: once the server has closed the turn's message,
+  nothing from the stream reopens a step, changes its output or is added behind
+  it. A step the stream missed the notice of used to stay «running» for ever,
+  with the answer underneath and no way to see it until another prompt.
 - While the agent writes, the thread follows the end **without animation** (an
   animation for every piece left the scroll behind and the thread short of its
   end); the animation is kept for the close of the turn and for the **New

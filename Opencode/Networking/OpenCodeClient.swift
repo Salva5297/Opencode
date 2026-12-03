@@ -173,15 +173,30 @@ struct OpenCodeClient {
 
     // MARK: - Sessions
 
+    /// Creates a session. `agent` and `model` are the session's selection from
+    /// its first turn: `POST /api/session` takes them, so a new session starts
+    /// with what was last used instead of the server's defaults. Without them
+    /// the session has no selection and the server picks both.
     func createSession(
         title: String?,
         directory: String,
+        agent: String? = nil,
+        model: ModelRef? = nil,
         metadata: [String: Any]? = nil
     ) async throws -> ServerSession {
         var body: [String: Any] = [:]
         let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !trimmedTitle.isEmpty {
             body["title"] = trimmedTitle
+        }
+
+        let name = agent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !name.isEmpty {
+            body["agent"] = name
+        }
+
+        if let model {
+            body["model"] = model.payload
         }
 
         let dir = directory.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,9 +266,13 @@ struct OpenCodeClient {
 
     func messages(sessionID: String) async throws -> [JSONValue] {
         let path = "/api/session/\(escaped(sessionID))/message"
+        // El hilo se pide de lo más nuevo a lo más viejo y con un tope: con
+        // `order=asc` el tope se queda con los primeros mensajes y, en una
+        // conversación larga, los nuevos no llegaban nunca. El parser los
+        // ordena después como pasaron.
         let query = [
             URLQueryItem(name: "limit", value: "200"),
-            URLQueryItem(name: "order", value: "asc")
+            URLQueryItem(name: "order", value: "desc")
         ]
         guard let request = makeRequest("GET", path: path, query: query) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
@@ -315,14 +334,43 @@ struct OpenCodeClient {
         return values.compactMap(ModelInfo.parse)
     }
 
-    /// Agents that can be chosen for a session.
+    /// Agents registered at a location.
+    ///
+    /// `GET /api/agent` loads the catalogue of the folder it is asked for: the
+    /// server reads the project's `.opencode/agent` (or `agents`) folder, the
+    /// global one and its plugins, and answers with every agent it registered
+    /// there —subagents and the hidden maintenance ones included—, leaving the
+    /// one a session with no selection would use first. It never filters.
     func agents(directory: String) async throws -> [AgentInfo] {
-        guard let request = makeRequest("GET", path: "/api/agent", query: locationItems(directory)) else {
+        try await agents(location: locationItems(directory))
+    }
+
+    /// Agents registered at the server's own location, without asking for a
+    /// folder. It is the list to merge with the one of the app's folder: a
+    /// server only loads a project's agents for that project, so a folder the
+    /// app has not opened can leave its agents out of the first list.
+    func agents() async throws -> [AgentInfo] {
+        try await agents(location: [])
+    }
+
+    private func agents(location: [URLQueryItem]) async throws -> [AgentInfo] {
+        guard let request = makeRequest("GET", path: "/api/agent", query: location) else {
             throw OpenCodeClientError.invalidConfiguration("La URL del servidor no es válida.")
         }
 
         let json = try decodeJSON(try await send(request))
-        let values = json["data"]?.arrayValue ?? json.arrayValue ?? []
+        return Self.agentList(json)
+    }
+
+    /// The agents of a `/api/agent` answer. They come in `data`; the servers
+    /// that wrap them elsewhere (`agents`, or the array itself) are read too,
+    /// so an answer in another shape does not leave the menu empty.
+    static func agentList(_ json: JSONValue) -> [AgentInfo] {
+        let values = json["data"]?.arrayValue
+            ?? json["agents"]?.arrayValue
+            ?? json["data"]?["agents"]?.arrayValue
+            ?? json.arrayValue
+            ?? []
         return values.compactMap(AgentInfo.parse)
     }
 
@@ -721,12 +769,25 @@ struct OpenCodeClient {
 
     // MARK: - Events
 
+    /// The event stream filtered to `types`. The server only accepts the event
+    /// names it knows (an invented one answers 400 and the app was left without
+    /// events), and `types` goes repeated —not as a list or `types[]`—.
     func eventStreamRequest(types: [String]) -> URLRequest? {
         var query: [URLQueryItem] = []
         for type in types {
             query.append(URLQueryItem(name: "types", value: type))
         }
+        return eventStreamRequest(query: query)
+    }
 
+    /// The event stream without a filter: everything the server sends, which
+    /// the app already sorts out as it arrives. It is what is used when a
+    /// server does not accept the list of `types` (it answers 400).
+    func eventStreamRequest() -> URLRequest? {
+        eventStreamRequest(query: [])
+    }
+
+    private func eventStreamRequest(query: [URLQueryItem]) -> URLRequest? {
         guard var request = makeRequest("GET", path: "/api/event", query: query) else {
             return nil
         }

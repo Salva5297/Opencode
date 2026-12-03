@@ -320,6 +320,77 @@ final class ChatOverlayTests: XCTestCase {
 
         XCTAssertEqual(ChatOverlay.merge(server, live: live, active: false), server)
     }
+
+    /// The end notice may arrive before the final message: what the stream
+    /// already shows stays instead of vanishing with the turn.
+    func testInactiveTurnKeepsTheLiveAnswerUntilTheThreadHasIt() {
+        let server = messages("""
+        {"data":[{"id":"u","type":"user","text":"hazlo","time":{"created":1}}]}
+        """)
+
+        let live = [LivePart(id: "a-text-0", kind: .text, text: "listo")]
+        let merged = ChatOverlay.merge(server, live: live, active: false, messageID: "a")
+
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged.last?.role, .assistant)
+        XCTAssertEqual(merged.last?.answer, "listo")
+    }
+
+    /// Once the server has it, the thread rules and the stream adds nothing.
+    func testSettledThreadWinsOverTheLiveAnswer() {
+        let server = messages("""
+        {"data":[{"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+          {"id":"a","type":"assistant","time":{"created":2,"completed":3},"content":[
+            {"type":"text","text":"listo"}
+          ]}]}
+        """)
+
+        let live = [LivePart(id: "a-text-0", kind: .text, text: "listo de más")]
+
+        XCTAssertEqual(
+            ChatOverlay.merge(server, live: live, active: false, messageID: "a"),
+            server
+        )
+    }
+
+    /// The turn ended and the stream missed the notice of a step: the closed
+    /// thread rules, and the result is not left under an «execute» still going.
+    func testClosedThreadIgnoresTheStreamAtTheEnd() {
+        let server = messages("""
+        {"data":[{"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+          {"id":"m","type":"assistant","time":{"created":2,"completed":3},"content":[
+            {"id":"t1","type":"tool","tool":"execute","state":{"status":"completed","input":{"command":"ls"},"output":"a"}},
+            {"id":"p1","type":"text","text":"listo"}
+          ]}]}
+        """)
+
+        let live = [
+            LivePart(id: "t1", kind: .tool, title: "execute", text: "$ ls\nb", status: .running)
+        ]
+
+        XCTAssertEqual(
+            ChatOverlay.merge(server, live: live, active: true, messageID: "m"),
+            server
+        )
+    }
+
+    /// A step the thread already has finished is not added again behind it as
+    /// if it were still working.
+    func testLiveStepIsNotAddedAgainBehindTheServerStep() {
+        let server = messages("""
+        {"data":[{"id":"m","type":"assistant","time":{"created":1},"content":[
+          {"id":"t1","type":"tool","tool":"execute","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}
+        ]}]}
+        """)
+
+        let live = [LivePart(id: "t2", kind: .tool, title: "execute", text: "$ ls\nb", status: .running)]
+        let merged = ChatOverlay.merge(server, live: live, active: true, messageID: "m")
+
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.blocks.count, 1)
+        XCTAssertEqual(merged.first?.blocks.first?.body, "$ ls\na")
+        XCTAssertFalse(merged.first?.blocks.first?.isRunning ?? true)
+    }
 }
 
 /// The thread parser: a tool the server is still writing is not a finished step.

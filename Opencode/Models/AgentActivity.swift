@@ -278,6 +278,12 @@ struct LivePart: Identifiable, Equatable {
         self.isFinal = isFinal
     }
 
+    /// El paso del flujo ha fallado.
+    var isFailed: Bool {
+        if case .failed = status { return true }
+        return false
+    }
+
     var blockKind: ChatBlock.Kind {
         switch kind {
         case .text: return .text
@@ -434,7 +440,23 @@ enum ChatOverlay {
         active: Bool,
         messageID: String? = nil
     ) -> [ChatMessage] {
-        guard active, !live.isEmpty else { return messages }
+        // El cierre del mensaje manda: si el hilo ya lo ha cerrado, el flujo
+        // sobra. Solo rellena un mensaje abierto; si no, un paso que el
+        // servidor tenía terminado volvía a «en curso» y el resultado se
+        // quedaba debajo de un «execute» que no acababa nunca.
+        if let index = messages.lastIndex(where: { $0.role == .assistant }),
+           messages[index].isFinished,
+           !messages[index].hasRunningStep,
+           !messages[(index + 1)...].contains(where: { $0.role == .user }) {
+            return messages
+        }
+
+        // Lo que llegó por el flujo se queda hasta que el servidor lo tenga en
+        // `/message`, aunque el turno ya haya acabado: al terminar se tiraba y
+        // el chat se quedaba sin el resultado que estaba enseñando.
+        guard active || !ChatRunState.hasResult(messages), !live.isEmpty else {
+            return messages
+        }
 
         if let index = messages.lastIndex(where: { $0.role == .assistant && !$0.isFinished }) {
             var message = messages[index]
@@ -484,6 +506,7 @@ enum ChatOverlay {
         var result = blocks
         var seenText = 0
         var seenReasoning = 0
+        var seenTools: [String: Int] = [:]
 
         for part in live {
             switch part.kind {
@@ -506,8 +529,20 @@ enum ChatOverlay {
                 }
 
             case .tool:
-                if let index = result.lastIndex(where: { $0.id == part.id }) {
+                // El flujo numera los pasos de un comando igual que el hilo:
+                // su n-ésimo es el n-ésimo. Un paso que el hilo ya tiene
+                // terminado no se vuelve a añadir detrás como si siguiera en
+                // curso, que era lo último que se veía del turno.
+                let title = part.title ?? ""
+                let ordinal = seenTools[title, default: 0]
+                seenTools[title] = ordinal + 1
+
+                if let index = result.firstIndex(where: { $0.id == part.id }) {
                     result[index] = combine(result[index], with: part)
+                } else if let index = toolPosition(title, n: ordinal, in: blocks) {
+                    if let position = result.firstIndex(where: { $0.id == blocks[index].id }) {
+                        result[position] = combine(result[position], with: part)
+                    }
                 } else if let index = result.lastIndex(where: {
                     $0.kind == .tool && $0.title == part.title && $0.isRunning
                 }) {
@@ -521,23 +556,49 @@ enum ChatOverlay {
         return result
     }
 
+    /// Position in the message of its n-th step of a command.
+    private static func toolPosition(
+        _ title: String,
+        n: Int,
+        in blocks: [ChatBlock]
+    ) -> Int? {
+        var seen = 0
+        for (index, block) in blocks.enumerated()
+        where block.kind == .tool && (block.title ?? "") == title {
+            if seen == n { return index }
+            seen += 1
+        }
+        return nil
+    }
+
     /// The server block with what the stream knows. The longer body wins: the
     /// server may carry more text and the stream more tool.
     private static func combine(_ block: ChatBlock, with part: LivePart) -> ChatBlock {
         var block = block
-        if part.text.count > block.body.count {
-            block.body = part.text
+
+        // El cuerpo del hilo manda cuando ya está cerrado: el flujo puede traer
+        // otra salida del mismo paso y no la cambia.
+        if !block.isFinished || block.body.isEmpty {
+            if part.text.count > block.body.count {
+                block.body = part.text
+            }
+            if block.body.isEmpty, !part.text.isEmpty {
+                block.body = part.text
+            }
         }
-        if block.body.isEmpty, !part.text.isEmpty {
-            block.body = part.text
+
+        // El estado del hilo manda cuando ya está cerrado: un paso que el
+        // servidor ha terminado no vuelve a «en curso» porque el flujo no
+        // recibiera su aviso de fin.
+        if !block.isFinished || part.isFailed {
+            block.status = part.status
         }
-        block.status = part.status
         if let title = part.title, !title.isEmpty {
             block.title = title
         }
         if block.startedAt == nil { block.startedAt = part.startedAt }
         block.updatedAt = part.updatedAt
-        block.isStreaming = !part.isFinal
+        block.isStreaming = block.isFinished ? false : !part.isFinal
         return block
     }
 

@@ -18,6 +18,14 @@ struct ChatPane: View {
     @State private var pendingSteps = 0
     /// Request to jump to the end (tap on the activity bar).
     @State private var scrollRequest = 0
+    /// The user has the thread under the finger: while that lasts it is not
+    /// followed, not even if the end is still in view.
+    @State private var isScrollingByHand = false
+    /// When the thread was last brought to the end, to not do it for every
+    /// piece of the answer.
+    @State private var lastFollowAt = Date.distantPast
+    /// The help sheet: what each thing in the app is for.
+    @State private var showHelp = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,12 +68,15 @@ struct ChatPane: View {
             .background(OCTheme.canvas)
         }
         .background(OCTheme.canvas)
+        .sheet(isPresented: $showHelp) {
+            HelpSheet()
+        }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                OCEyebrow(text: "Session")
+                OCEyebrow(text: app.t("Sesión", "Session"))
                 Spacer()
                 OCStatusDot(color: statusColor, size: 4)
                 Text(statusLabel)
@@ -135,9 +146,20 @@ struct ChatPane: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .dismissKeyboardOnTap()
-            // The thread is followed only if the user is at the bottom:
-            // reading further up must not end with the view dragged to the
-            // end at every step.
+            // The thread opens at its end, where the work is.
+            .defaultScrollAnchor(.bottom)
+            // A thread shorter than the screen does not bounce: bouncing there
+            // read as the view escaping from the finger.
+            .scrollBounceBehavior(.basedOnSize)
+            // The thread is followed only if the user is at the bottom AND has
+            // let go of it. Following while the finger is on the screen was
+            // most of the "stuck" feeling: every step of the agent pulled the
+            // view back down in the middle of a drag, and the list never went
+            // where the user was taking it.
+            .onScrollPhaseChange { _, phase in
+                let byHand = phase == .tracking || phase == .interacting || phase == .decelerating
+                if isScrollingByHand != byHand { isScrollingByHand = byHand }
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height
                     - geometry.contentOffset.y
@@ -147,14 +169,28 @@ struct ChatPane: View {
                 if near { pendingSteps = 0 }
             }
             .onChange(of: scrollSignature) { _, _ in
-                guard isNearBottom || chat.messages.last?.role == .user else {
+                // A message just sent is always followed, wherever the thread
+                // was: that is where the answer is going to be written.
+                let justSent = chat.messages.last?.role == .user
+
+                guard (isNearBottom || justSent), !isScrollingByHand else {
                     if chat.activity.isActive { pendingSteps += 1 }
                     return
                 }
+
                 pendingSteps = 0
                 follow(proxy)
             }
+            .onChange(of: isScrollingByHand) { _, byHand in
+                // The thread was left at the end: the steps that arrived while
+                // the finger was down are caught up with now, once.
+                if !byHand, isNearBottom, pendingSteps > 0 {
+                    pendingSteps = 0
+                    follow(proxy)
+                }
+            }
             .onChange(of: scrollRequest) { _, _ in
+                Haptics.tap()
                 withAnimation(.easeOut(duration: 0.2)) {
                     proxy.scrollTo("bottom", anchor: .bottom)
                 }
@@ -170,12 +206,18 @@ struct ChatPane: View {
         }
     }
 
-    /// Follows the end of the thread. While the agent writes, the text changes
-    /// many times per second and an animated scroll for each piece left an
-    /// animation running all the time: the view never rested, the scroll fell
-    /// behind and the app looked stuck. The animation is kept for the end of
-    /// the turn, when nothing else is moving.
+    /// Follows the end of the thread, at most a few times a second.
+    ///
+    /// While the agent writes, the text changes twenty times a second and a
+    /// scroll for each piece kept the view moving all the time. The animation
+    /// is also left out while it writes —an animation interrupted by the next
+    /// step never finishes— and kept for the end of the turn, when nothing else
+    /// is moving.
     private func follow(_ proxy: ScrollViewProxy) {
+        let now = Date()
+        guard now.timeIntervalSince(lastFollowAt) >= 0.12 else { return }
+        lastFollowAt = now
+
         if chat.activity.isActive {
             proxy.scrollTo("bottom", anchor: .bottom)
         } else {
@@ -234,14 +276,75 @@ struct ChatPane: View {
         ].joined(separator: "|")
     }
 
+    /// Empty session: what to do, in the order it is done. It is the first
+    /// screen anyone meets and it said only "write a message".
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             OCEyebrow(text: app.t("Sesión vacía", "Empty session"))
-            Text(app.t("Escribe un mensaje para empezar a trabajar con el agente.", "Write a message to start working with the agent."))
-                .font(OCTheme.mono(12))
-                .foregroundStyle(OCTheme.textSecondary)
+
+            Text(app.t(
+                "Escribe abajo lo que quieres hacer. El agente trabaja en tu ordenador y aquí ves lo que hace, paso a paso.",
+                "Write below what you want done. The agent works on your computer and here you see what it does, step by step."
+            ))
+            .font(OCTheme.mono(12))
+            .foregroundStyle(OCTheme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                helpLine(
+                    "person.crop.circle",
+                    app.t(
+                        "El agente, el modelo y su nivel se eligen en la fila de encima del teclado.",
+                        "The agent, the model and its level are chosen in the row above the keyboard."
+                    )
+                )
+                helpLine(
+                    "play.circle",
+                    app.t(
+                        "Al enviar, la barra de arriba dice qué está haciendo; «stop» lo detiene.",
+                        "When you send, the bar above says what it is doing; “stop” stops it."
+                    )
+                )
+                helpLine(
+                    "lock",
+                    app.t(
+                        "Si pide permiso para ejecutar algo, la tarjeta del chat te deja aceptarlo.",
+                        "If it asks permission to run something, the chat's card lets you accept it."
+                    )
+                )
+                helpLine(
+                    "doc.text",
+                    app.t(
+                        "Una «/» abre los comandos y «compactar» resume la conversación cuando se llena.",
+                        "A “/” opens the commands, and “compact” sums up the conversation when it fills."
+                    )
+                )
+            }
+
+            Button(app.t("Cómo funciona la app", "How the app works")) {
+                showHelp = true
+            }
+            .buttonStyle(OCGhostButtonStyle())
+            .padding(.top, 2)
         }
         .padding(.vertical, 18)
+    }
+
+    /// One line of the empty state's help: a symbol, then what it explains.
+    private func helpLine(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(OCTheme.textMuted)
+                .frame(width: 14)
+
+            Text(text)
+                .font(OCTheme.mono(11))
+                .foregroundStyle(OCTheme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var permissionsBar: some View {
@@ -334,14 +437,20 @@ struct ChatPane: View {
         .padding(.vertical, 5)
         .background(OCTheme.canvas)
         .overlay(alignment: .top) { OCDivider() }
+        // Un agente instalado con la app abierta aparece sin reiniciar: al
+        // abrir el chat se vuelve a leer el catálogo (con tope de tiempo, no
+        // se pide para cada pestaña).
+        .task { await app.loadCatalog() }
     }
 
     @ViewBuilder
     private var agentMenu: some View {
-        let options = app.agents.filter(\.isSelectable)
+        let visible = app.agents.filter(\.isVisible)
+        let options = visible.filter(\.isSelectable)
+        let subagents = visible.filter { !$0.isSelectable }
 
         Menu {
-            if options.isEmpty {
+            if visible.isEmpty {
                 Text(app.t("El servidor no publica agentes.", "The server publishes no agents."))
             }
 
@@ -356,13 +465,40 @@ struct ChatPane: View {
                     }
                 }
             }
+
+            if !subagents.isEmpty {
+                Section(app.t("Subagentes", "Subagents")) {
+                    ForEach(subagents) { agent in
+                        Button {
+                            Task { await app.selectAgent(agent.id, sessionID: chat.sessionID) }
+                        } label: {
+                            if agent.id == chat.agentID {
+                                Label(agent.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(agent.displayName)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    Task { await app.loadCatalog(force: true) }
+                } label: {
+                    Label(
+                        app.t("Actualizar agentes", "Reload agents"),
+                        systemImage: "arrow.clockwise"
+                    )
+                }
+            }
         } label: {
             configChip(
                 symbol: "person.crop.circle",
                 text: selectedAgent?.displayName ?? chat.agentID ?? app.t("agente", "agent")
             )
         }
-        .disabled(options.isEmpty)
+        .disabled(visible.isEmpty)
     }
 
     private var modelMenu: some View {
@@ -867,13 +1003,13 @@ struct ChatPane: View {
 
         switch chat.status {
         case .running:
-            return "running"
+            return app.t("en marcha", "running")
         case .awaitingPermission:
-            return "awaiting permission"
+            return app.t("esperando permiso", "awaiting permission")
         case .failed:
-            return "error"
+            return app.t("error", "error")
         case .idle, .unknown:
-            return "ready"
+            return app.t("listo", "ready")
         }
     }
 
@@ -1271,16 +1407,11 @@ struct ChatAnswerBlock: View, Equatable {
             VStack(alignment: .leading, spacing: 6) {
                 OCEyebrow(text: app.t("Respuesta", "Answer"))
 
-                if isFinished {
-                    ChatAnswerMarkdown(text: text)
-                } else {
-                    Text(text)
-                        .font(OCTheme.mono(13))
-                        .foregroundStyle(OCTheme.textPrimary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                // La respuesta se enseña siempre como Markdown, igual que la
+                // vista previa de un fichero: antes, mientras el agente
+                // escribía, el texto salía tal cual y solo al acabar aparecía
+                // con su formato.
+                ChatAnswerMarkdown(text: text, isFinished: isFinished)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -1292,15 +1423,22 @@ struct ChatAnswerBlock: View, Equatable {
 /// thread is polled every 1.5 s and cannot be re-split on every refresh.
 private struct ChatAnswerMarkdown: View, Equatable {
     let text: String
+    /// The answer is already closed: its Markdown is split at once, also if it
+    /// has not just been written. While the agent writes, the text changes
+    /// twenty times a second, so it is split a moment after the last change
+    /// instead of for every piece.
+    var isFinished: Bool = true
 
     @State private var blocks: [MarkdownBlock] = []
     /// The text the blocks were taken from, so the same answer is not split
     /// twice when the view comes back.
     @State private var parsed = ""
+    /// The split that is waiting for the text to be still.
+    @State private var parseTask: Task<Void, Never>?
 
     /// The answer is drawn again only when its text changed.
     static func == (lhs: ChatAnswerMarkdown, rhs: ChatAnswerMarkdown) -> Bool {
-        lhs.text == rhs.text
+        lhs.text == rhs.text && lhs.isFinished == rhs.isFinished
     }
 
     var body: some View {
@@ -1318,25 +1456,42 @@ private struct ChatAnswerMarkdown: View, Equatable {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
-        .task(id: text) {
-            await parse()
+        .onChange(of: text, initial: true) { _, value in
+            parse(value)
+        }
+        .onChange(of: isFinished) { _, _ in
+            parse(text, immediately: true)
+        }
+        .onDisappear {
+            parseTask?.cancel()
+            parseTask = nil
         }
     }
 
-    /// Splits the answer off the main thread: a very long answer used to be
-    /// split in the middle of the frame and the app stopped answering until
-    /// it finished.
-    private func parse() async {
-        guard text != parsed else { return }
+    /// Splits the answer off the main thread. While the agent writes, the text
+    /// changes twenty times a second: it is split once it has been still for a
+    /// moment, and at once when the answer closes or it was already closed.
+    /// Before, a very long answer was split in the middle of the frame and the
+    /// app stopped answering until it finished.
+    private func parse(_ value: String, immediately: Bool = false) {
+        parseTask?.cancel()
+        guard value != parsed else { return }
 
-        let value = text
-        let parsedBlocks = await Task.detached(priority: .userInitiated) {
-            MarkdownBlock.parse(value)
-        }.value
+        let delay: UInt64 = immediately || isFinished ? 0 : 240_000_000
+        parseTask = Task {
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
+            guard !Task.isCancelled else { return }
 
-        guard !Task.isCancelled else { return }
-        parsed = value
-        blocks = parsedBlocks
+            let parsedBlocks = await Task.detached(priority: .userInitiated) {
+                MarkdownBlock.parse(value)
+            }.value
+
+            guard !Task.isCancelled else { return }
+            parsed = value
+            if blocks != parsedBlocks { blocks = parsedBlocks }
+        }
     }
 }
 

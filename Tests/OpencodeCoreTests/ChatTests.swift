@@ -251,6 +251,33 @@ final class ChatRunStateTests: XCTestCase {
     func testEmptyTranscriptIsNotFinished() {
         XCTAssertFalse(ChatRunState.isFinished([]))
     }
+
+    /// A message that has arrived with nothing written yet does not close the
+    /// turn: the chat was left «en espera» with no answer to show.
+    func testClosedMessageWithoutAnswerIsNotFinished() {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json(#"{"id":"a","type":"assistant","content":[],"time":{"created":2,"completed":3}}"#)
+        ])
+
+        XCTAssertFalse(ChatRunState.isFinished(messages))
+        XCTAssertFalse(ChatRunState.hasResult(messages))
+    }
+
+    /// A turn that only ran a tool is a result too.
+    func testTurnWithAToolOnlyIsFinished() throws {
+        let messages = ChatMessageParser.messages(from: [
+            Fixture.json(#"{"id":"u","type":"user","text":"hazlo","time":{"created":1}}"#),
+            Fixture.json("""
+            {"id":"a","type":"assistant","time":{"created":2,"completed":3},"content":[
+              {"type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a"}}
+            ]}
+            """)
+        ])
+
+        XCTAssertTrue(ChatRunState.hasResult(messages))
+        XCTAssertTrue(ChatRunState.isFinished(messages))
+    }
 }
 
 final class ServerSessionTests: XCTestCase {
@@ -417,9 +444,12 @@ final class ServerCatalogTests: XCTestCase {
 
         let sub = try XCTUnwrap(AgentInfo.parse(Fixture.json(#"{"id":"explore","mode":"subagent"}"#)))
         XCTAssertFalse(sub.isSelectable)
+        XCTAssertTrue(sub.isVisible)
+        XCTAssertTrue(sub.isSubagent)
 
         let hidden = try XCTUnwrap(AgentInfo.parse(Fixture.json(#"{"id":"x","hidden":true}"#)))
         XCTAssertFalse(hidden.isSelectable)
+        XCTAssertFalse(hidden.isVisible)
 
         let defaults = try XCTUnwrap(AgentInfo.parse(Fixture.json(#"{"id":"plan"}"#)))
         XCTAssertEqual(defaults.mode, "primary")

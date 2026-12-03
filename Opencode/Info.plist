@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.salva.Opencode.permissions</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -44,6 +48,8 @@
 	<string>Para leer el código QR de tu servidor de OpenCode y conectarte sin escribir la dirección.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Para conectar con tu servidor de OpenCode y con los servicios que corren en tu red local.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Para pedirle al agente lo que quieres hacer, dictándolo en voz alta en el compositor.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -53,10 +59,6 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
-	</array>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.salva.Opencode.permissions</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

@@ -46,7 +46,7 @@ struct ModelInfo: Identifiable, Hashable {
 }
 
 /// Reference to a specific model, which is what the server session stores.
-struct ModelRef: Hashable {
+struct ModelRef: Hashable, Codable {
     var id: String
     var providerID: String
     var variant: String?
@@ -90,9 +90,25 @@ struct AgentInfo: Identifiable, Hashable {
     var mode: String
     var hidden: Bool
 
-    /// Subagents cannot be chosen for a session from the app.
+    /// Subagents are not chosen for a session: the agent itself runs them,
+    /// with its `task` tool. The server publishes them next to the rest, so
+    /// the menu keeps them in a section of their own instead of dropping
+    /// them: an installed agent that the app never lists looks missing.
+    var isSubagent: Bool {
+        mode == "subagent"
+    }
+
+    /// What the menus list: everything the server publishes, except its
+    /// maintenance agents (`title`, `summary`, `compaction`), which are
+    /// `hidden` and are never chosen by hand.
+    var isVisible: Bool {
+        !hidden
+    }
+
+    /// An agent that can be chosen as the session's agent. Subagents are
+    /// listed (see `isSubagent`) but they are not one.
     var isSelectable: Bool {
-        !hidden && mode != "subagent"
+        isVisible && !isSubagent
     }
 
     var displayName: String {

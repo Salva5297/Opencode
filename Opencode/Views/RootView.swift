@@ -271,7 +271,7 @@ struct RootView: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button("Reintentar") {
+            Button(model.t("Reintentar", "Retry")) {
                 Task {
                     model.dismissError()
                     await model.connect()

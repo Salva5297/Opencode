@@ -178,6 +178,52 @@ enum SelfCheck {
                 return ChatRunState.isFinished(ChatMessageParser.messages(from: finished))
                     && !ChatRunState.isFinished(ChatMessageParser.messages(from: running))
             },
+            check("El hilo no da el turno por terminado sin respuesta") {
+                let prompt = Data("""
+                {"data":[{"id":"u","type":"user","text":"hazlo","time":{"created":1}}]}
+                """.utf8)
+                let empty = Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+                  {"id":"a","type":"assistant","content":[],"time":{"created":2,"completed":3}}
+                ]}
+                """.utf8)
+                return !ChatRunState.isFinished(ChatMessageParser.messages(from: prompt))
+                    && !ChatRunState.isFinished(ChatMessageParser.messages(from: empty))
+            },
+            check("La respuesta del flujo llega al hilo al terminar el turno") {
+                let server = ChatMessageParser.messages(from: Data("""
+                {"data":[{"id":"u","type":"user","text":"hazlo","time":{"created":1}}]}
+                """.utf8))
+                let live = [LivePart(id: "a-text-0", kind: .text, text: "listo")]
+
+                let merged = ChatOverlay.merge(
+                    server,
+                    live: live,
+                    active: false,
+                    messageID: "a"
+                )
+                return merged.count == 2
+                    && merged.last?.role == .assistant
+                    && merged.last?.answer == "listo"
+            },
+            check("La respuesta del hilo manda sobre el flujo") {
+                let server = ChatMessageParser.messages(from: Data("""
+                {"data":[
+                  {"id":"u","type":"user","text":"hazlo","time":{"created":1}},
+                  {"id":"a","type":"assistant","content":[{"type":"text","text":"listo"}],"time":{"created":2,"completed":3}}
+                ]}
+                """.utf8))
+                let live = [LivePart(id: "a-text-0", kind: .text, text: "listo de más")]
+
+                let merged = ChatOverlay.merge(
+                    server,
+                    live: live,
+                    active: false,
+                    messageID: "a"
+                )
+                return merged == server
+            },
             check("Modelo: variantes y proveedor") {
                 let value = JSONValue.parse(Data("""
                 {"id":"claude-sonnet-4","modelID":"sonnet","providerID":"anthropic","name":"Claude Sonnet 4","variants":[{"id":"low"},{"id":"high"}],"status":"active","enabled":true}
@@ -189,14 +235,31 @@ enum SelfCheck {
                     && model.variants == ["low", "high"]
                     && model.isAvailable
             },
-            check("Agente: los subagentes no se ofrecen") {
+            check("Agente: los subagentes se listan aparte") {
                 let primary = JSONValue.parse(Data("""
                 {"id":"build","name":"build","mode":"primary","hidden":false}
                 """.utf8)).flatMap(AgentInfo.parse)
                 let sub = JSONValue.parse(Data("""
                 {"id":"explore","name":"explore","mode":"subagent","hidden":false}
                 """.utf8)).flatMap(AgentInfo.parse)
-                return primary?.isSelectable == true && sub?.isSelectable == false
+                let hidden = JSONValue.parse(Data("""
+                {"id":"title","mode":"primary","hidden":true}
+                """.utf8)).flatMap(AgentInfo.parse)
+                return primary?.isSelectable == true
+                    && primary?.isVisible == true
+                    && sub?.isSelectable == false
+                    && sub?.isVisible == true
+                    && hidden?.isSelectable == false
+                    && hidden?.isVisible == false
+            },
+            check("Agente: la lista se lee en cualquier respuesta") {
+                let wrapped = JSONValue.parse(Data("""
+                {"location":{"directory":"/tmp"},"data":[{"id":"build","mode":"primary"}]}
+                """.utf8)).map(OpenCodeClient.agentList)
+                let plain = JSONValue.parse(Data("""
+                {"agents":[{"id":"reviewer","mode":"primary"}]}
+                """.utf8)).map(OpenCodeClient.agentList)
+                return wrapped?.map(\.id) == ["build"] && plain?.map(\.id) == ["reviewer"]
             },
             check("Comando de barra: nombre y descripción") {
                 let value = JSONValue.parse(Data("""

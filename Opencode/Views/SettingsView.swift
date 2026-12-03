@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -16,6 +17,10 @@ struct SettingsView: View {
     @State private var showQR = false
     @State private var saveMessage: String?
     @State private var showSaveAlert = false
+    /// What iOS says about this app's notifications, so the switch can explain
+    /// itself instead of looking broken.
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var showHelp = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +33,17 @@ struct SettingsView: View {
                             .font(OCTheme.mono(12))
                             .foregroundStyle(OCTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
+
+                        // The first thing anyone needs when something is not
+                        // obvious: what each part of the app is for.
+                        Button(model.t("Cómo funciona la app", "How the app works")) {
+                            showHelp = true
+                        }
+                        .buttonStyle(OCSecondaryButtonStyle())
+                        .accessibilityHint(model.t(
+                            "Explica el servidor, las pestañas, el agente, el contexto y los permisos.",
+                            "Explains the server, the tabs, the agent, the context and the permissions."
+                        ))
 
                         OCFormSection(title: model.t("Idioma", "Language")) {
                             Picker(model.t("Idioma", "Language"), selection: Binding(
@@ -159,6 +175,26 @@ struct SettingsView: View {
 
                             TailscaleStatusRow()
 
+                            // Lo que el servidor publica ahora mismo: con un
+                            // agente que no aparece en el chat, aquí se ve si
+                            // el servidor no lo lista o si la app no lo lee.
+                            HStack(spacing: 8) {
+                                Text(model.t(
+                                    "\(model.agents.count) agentes · \(model.models.count) modelos · \(model.commands.count) comandos",
+                                    "\(model.agents.count) agents · \(model.models.count) models · \(model.commands.count) commands"
+                                ))
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.textMuted)
+
+                                Spacer()
+
+                                Button(model.t("Recargar", "Reload")) {
+                                    Task { await model.loadCatalog(force: true) }
+                                }
+                                .buttonStyle(OCSecondaryButtonStyle())
+                                .disabled(model.isCatalogLoading || model.connection != .connected)
+                            }
+
                             Button(testing ? model.t("Probando…", "Testing…") : model.t("Probar conexión", "Test connection")) {
                                 Task { await testConnection() }
                             }
@@ -184,6 +220,33 @@ struct SettingsView: View {
                             }
                             .tint(OCTheme.accent)
 
+                            // El turno de un agente también termina con la app
+                            // fuera: sin esto había que abrirla para saberlo.
+                            Toggle(isOn: Binding(
+                                get: { model.notifiesTurns },
+                                set: { model.setNotifiesTurns($0) }
+                            )) {
+                                Text(model.t(
+                                    "Avisar al terminar el turno",
+                                    "Notify when a turn ends"
+                                ))
+                                    .font(OCTheme.mono(11))
+                                    .foregroundStyle(OCTheme.textPrimary)
+                            }
+                            .tint(OCTheme.accent)
+
+                            Text(model.t(
+                                "Cuando el agente termina —o falla— con la app en segundo plano o cerrada, llega una notificación con el nombre del chat y cómo fue; al pulsarla se abre esa conversación.",
+                                "When the agent finishes —or fails— with the app in the background or closed, a notification arrives with the chat's name and how it went; tapping it opens that conversation."
+                            ))
+                                .font(OCTheme.mono(10))
+                                .foregroundStyle(OCTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            // A switch that is on with no notification ever
+                            // arriving had no explanation anywhere.
+                            notificationNotice
+
                             Text(model.t(
                                 "Cuando el agente pide permiso con la app en segundo plano o cerrada, llega una notificación con «Una vez», «Siempre» y «Rechazar»: la respuesta se envía sin abrir la app, y al abrirla el permiso sigue en la tarjeta del chat.",
                                 "When the agent asks for permission with the app in the background or closed, a notification arrives with “Once”, “Always” and “Reject”: the answer is sent without opening the app, and opening it leaves the permission in the chat card."
@@ -199,6 +262,41 @@ struct SettingsView: View {
                                 .font(OCTheme.mono(10))
                                 .foregroundStyle(OCTheme.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        OCFormSection(title: model.t("Isla dinámica y bloqueo", "Dynamic Island and Lock Screen")) {
+                            Text(model.t(
+                                "Mientras el agente trabaja, la isla dinámica y la pantalla de bloqueo dicen qué está haciendo, cuánto lleva y cuántos ficheros ha tocado. Al tocarlas, la app vuelve a ese chat.",
+                                "While the agent works, the Dynamic Island and the Lock Screen say what it is doing, how long it has been and how many files it has touched. Tap them and the app comes back to that chat."
+                            ))
+                            .font(OCTheme.mono(10))
+                            .foregroundStyle(OCTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                            if !TurnLiveActivity.shared.isAvailable {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(model.t(
+                                        "iOS tiene las actividades en vivo desactivadas para OpenCode, así que no se verá nada ahí. Se activan en los ajustes del iPhone, en OpenCode.",
+                                        "iOS has Live Activities turned off for OpenCode, so nothing will show there. Turn them on in the iPhone's settings, under OpenCode."
+                                    ))
+                                    .font(OCTheme.mono(10))
+                                    .foregroundStyle(OCTheme.amber)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                    Button(model.t("Abrir los ajustes de iOS", "Open iOS settings")) {
+                                        PermissionNotifier.shared.openSystemSettings()
+                                    }
+                                    .buttonStyle(OCSecondaryButtonStyle())
+                                }
+                            }
+
+                            Text(model.t(
+                                "Se enciende al empezar un turno con la app abierta, porque iOS no deja que una app suspendida lo empiece.",
+                                "It starts when a turn begins with the app open: iOS does not let a suspended app start one."
+                            ))
+                            .font(OCTheme.mono(10))
+                            .foregroundStyle(OCTheme.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
 
                         OCFormSection(title: model.t("Configuración de OpenCode", "OpenCode configuration")) {
@@ -308,6 +406,7 @@ struct SettingsView: View {
             .onAppear {
                 syncDraft()
                 checks = SelfCheck.run()
+                refreshNotificationStatus()
             }
             .onChange(of: model.activeServerID) { _, _ in
                 syncDraft()
@@ -317,6 +416,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showQR) {
                 ServerQRSheet()
+            }
+            .sheet(isPresented: $showHelp) {
+                HelpSheet()
             }
             .alert("Ajustes", isPresented: $showSaveAlert) {
                 Button("OK", role: .cancel) {}
@@ -335,6 +437,49 @@ struct SettingsView: View {
             password = model.password
         }
         testResult = nil
+    }
+
+    /// Reads what iOS says about this app's notifications, each time the
+    /// section is shown: it changes in the system settings, away from here.
+    private func refreshNotificationStatus() {
+        Task {
+            notificationStatus = await PermissionNotifier.shared.authorizationStatus()
+        }
+    }
+
+    /// What iOS thinks of the notifications. Without it, the switch being on
+    /// and nothing ever arriving had no explanation.
+    @ViewBuilder
+    private var notificationNotice: some View {
+        switch notificationStatus {
+        case .denied:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.t(
+                    "iOS tiene las notificaciones de OpenCode bloqueadas: mientras siga así no puede llegar ninguna. Se activan en los ajustes del iPhone, en Notificaciones.",
+                    "iOS has OpenCode's notifications blocked: while it does, none can arrive. Turn them on in the iPhone's settings, under Notifications."
+                ))
+                .font(OCTheme.mono(10))
+                .foregroundStyle(OCTheme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+
+                Button(model.t("Abrir los ajustes de iOS", "Open iOS settings")) {
+                    PermissionNotifier.shared.openSystemSettings()
+                }
+                .buttonStyle(OCSecondaryButtonStyle())
+            }
+
+        case .notDetermined:
+            Text(model.t(
+                "iOS todavía no ha preguntado si puede mostrarlas: la pregunta aparece al abrir la app o al activar este aviso.",
+                "iOS has not asked yet whether it may show them: the question comes when the app opens or when this notice is turned on."
+            ))
+            .font(OCTheme.mono(10))
+            .foregroundStyle(OCTheme.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+
+        default:
+            EmptyView()
+        }
     }
 
     private var canSave: Bool {

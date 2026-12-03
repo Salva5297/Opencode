@@ -98,6 +98,20 @@ final class PermissionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Whether iOS lets the notifications through, for Settings to say why none
+    /// arrive when they do not.
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    /// Sends the user to this app's page in iOS Settings, where the
+    /// notification permission is given back: the app cannot ask twice by
+    /// itself, and until now turning the switch on did nothing visible.
+    func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
     // MARK: - While the app runs
 
     func setForeground(_ foreground: Bool, visibleSessionID: String?) {
@@ -172,14 +186,30 @@ final class PermissionNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
 
         var found: [PendingPermissionAlert] = []
+        var failed = false
+
         for (sessionID, title) in chats {
-            guard let values = try? await context.client.pendingPermissions(sessionID: sessionID) else {
-                continue
-            }
-            found += values.map {
-                PendingPermissionAlert(permission: $0, chatTitle: title, serverName: context.name)
+            do {
+                let values = try await context.client.pendingPermissions(sessionID: sessionID)
+                found += values.map {
+                    PendingPermissionAlert(permission: $0, chatTitle: title, serverName: context.name)
+                }
+            } catch {
+                // A server that does not answer is not a server without
+                // permissions. Bringing the list in line with an empty one
+                // withdrew every notification that was still waiting, which is
+                // the other way the notifications went missing.
+                failed = true
             }
         }
+
+        if failed {
+            for alert in found {
+                register(alert)
+            }
+            return
+        }
+
         sync(found)
     }
 
@@ -242,7 +272,13 @@ final class PermissionNotifier: NSObject, UNUserNotificationCenterDelegate {
     // MARK: - Notifications
 
     private func register(_ alert: PendingPermissionAlert) {
-        guard store.add(alert) else { return }
+        // `add` only says whether the permission is new. A permission that
+        // arrived with the app in the foreground —and its chat on screen— was
+        // saved and then never posted, not even when the app went to the
+        // background, because the store already had it: the notification never
+        // came. Scheduling does not depend on it any more, and posting the same
+        // identifier twice only replaces it.
+        store.add(alert)
         for id in store.prune() {
             withdraw(id: id)
         }
@@ -259,7 +295,6 @@ final class PermissionNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.body = PermissionAlerts.body(alert)
         content.sound = .default
         content.categoryIdentifier = PermissionAlerts.categoryID
-        content.interruptionLevel = .timeSensitive
         content.userInfo = [
             "requestID": alert.id,
             "sessionID": alert.sessionID
@@ -294,12 +329,18 @@ final class PermissionNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// The notification's action answers the permission; opening the app does not
-    /// answer anything, it just shows the chat with its card.
+    /// answer anything, it just shows the chat with its card. A notification of
+    /// a finished turn has no action: opening it opens its chat.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
         guard let decision = PermissionDecision(actionID: response.actionIdentifier) else {
+            if let sessionID = TurnNotifier.sessionID(
+                in: response.notification.request.content.userInfo
+            ) {
+                TurnNotifier.shared.receive(sessionID: sessionID)
+            }
             return
         }
         guard let requestID = response.notification.request.content.userInfo["requestID"] as? String else {

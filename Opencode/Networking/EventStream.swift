@@ -56,8 +56,13 @@ enum EventRouter {
 final class EventStream {
     private var task: Task<Void, Never>?
 
+    /// Starts the stream. `fallback` is the request without a filter, used once
+    /// if the server refuses the filtered one: a `types` value it does not know
+    /// answers 400 and, without the fallback, the app was left with no events
+    /// at all ("No se pudo abrir el flujo de eventos").
     func start(
         request: URLRequest,
+        fallback: URLRequest? = nil,
         onEvent: @escaping (ServerEvent) -> Void,
         onState: @escaping (Bool, String?) -> Void
     ) {
@@ -65,15 +70,27 @@ final class EventStream {
 
         task = Task {
             var attempt = 0
+            var current = request
+            var usingFallback = false
 
             while !Task.isCancelled {
                 var cleanEnd = true
 
                 do {
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                    let (bytes, response) = try await URLSession.shared.bytes(for: current)
 
                     guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+                        // El servidor no acepta la lista de `types`: se abre
+                        // el flujo con todos los eventos, que la app ya
+                        // ordena al recibirlos.
+                        if code == 400, !usingFallback, let fallback {
+                            usingFallback = true
+                            current = fallback
+                            continue
+                        }
+
                         throw OpenCodeClientError.http(code, "No se pudo abrir el flujo de eventos.")
                     }
                     onState(true, nil)

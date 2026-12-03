@@ -51,8 +51,22 @@ final class ChatSessionModel: ObservableObject {
     /// turn, the reconnection and the pull-to-refresh may find each other, and
     /// two readings at once left the thread jumping back and forth.
     private var isRefreshing = false
+    /// Number of the turn: it goes up in `markTurnStarted` and every end
+    /// notice refers to its own, so the notice of a finished turn never
+    /// closes the next one.
+    private(set) var turnToken = 0
+    /// When the turn started and whether its answer is already in the thread:
+    /// while it is not, the thread is read even if no notice arrives.
+    private var turnStartedAt: Date?
+    private var turnSettled = false
+    /// The end of the turn being waited for, so its notice arriving twice
+    /// does not wait for it twice.
+    private var settlingToken: Int?
 
     var onTitleChange: ((String) -> Void)?
+    /// El turno acaba de terminar, con lo que pasó: la app lo avisa con una
+    /// notificación cuando no lo está mirando.
+    var onTurnEnd: ((TurnOutcome) -> Void)?
 
     init(sessionID: String, title: String? = nil) {
         self.sessionID = sessionID
@@ -92,6 +106,36 @@ final class ChatSessionModel: ObservableObject {
     private func publishActivity() {
         if activity != activityState { activity = activityState }
         if liveParts != partsState { liveParts = partsState }
+        syncLiveActivity()
+    }
+
+    /// The Dynamic Island and the Lock Screen follow the turn: started when the
+    /// agent begins, kept in step while it runs and closed, saying how it went,
+    /// when it stops. An idle chat has never started one, so nothing is done.
+    private func syncLiveActivity() {
+        let turn = activityState
+
+        if turn.isActive {
+            TurnLiveActivity.shared.report(
+                sessionID: sessionID,
+                chatTitle: title,
+                turn: turn,
+                waiting: !permissions.isEmpty
+            )
+            return
+        }
+
+        // The end of a turn normally comes through `markIdle`; a failure or an
+        // interruption does not, and its card must say how it went.
+        switch turn.phase {
+        case .failed(let message):
+            TurnLiveActivity.shared.finish(sessionID: sessionID, outcome: .failed(message))
+        case .interrupted(let message):
+            TurnLiveActivity.shared.finish(sessionID: sessionID, outcome: .interrupted(message))
+        case .idle, .starting, .thinking, .writing, .preparingTool, .runningTool,
+             .waitingPermission, .waitingForm, .compacting, .retrying, .finishing:
+            break
+        }
     }
 
     /// Drops the stream's steps: the thread rules.
@@ -127,6 +171,13 @@ final class ChatSessionModel: ObservableObject {
             settleCompaction()
             reconcileLive()
             reconcileStatus()
+
+            // El hilo ya trae la respuesta del turno: no se sigue leyendo
+            // solo, y el aviso de fin ya no tiene nada que esperar.
+            if ChatRunState.isFinished(messages) {
+                turnSettled = true
+                turnStartedAt = nil
+            }
         } catch {
             let message = error.localizedDescription
             if message != lastError { lastError = message }
@@ -137,8 +188,22 @@ final class ChatSessionModel: ObservableObject {
     /// and is dropped. It is compared with the current message's id so the new
     /// turn is not released just because the previous one is closed.
     private func reconcileLive() {
-        guard !partsState.isEmpty, let messageID = activityState.messageID else { return }
-        if messages.contains(where: { $0.id == messageID && $0.isFinished }) {
+        guard !partsState.isEmpty else { return }
+
+        // El hilo ya cerró el mensaje del turno: el flujo sobra y se tira. Con
+        // el id del mensaje se compara con el del turno; sin él —el servidor no
+        // siempre lo manda—, vale el último mensaje del agente ya cerrado, que
+        // si no dejaba el flujo encima del resultado para siempre.
+        if let messageID = activityState.messageID {
+            if messages.contains(where: { $0.id == messageID && $0.isFinished }) {
+                clearLive()
+            }
+            return
+        }
+
+        if let index = messages.lastIndex(where: { $0.role == .assistant }),
+           messages[index].isFinished,
+           !messages[(index + 1)...].contains(where: { $0.role == .user }) {
             clearLive()
         }
     }
@@ -174,8 +239,12 @@ final class ChatSessionModel: ObservableObject {
             onTitleChange?(value)
         }
 
-        if agentID != info.selection.agent { agentID = info.selection.agent }
-        if model != info.selection.model { model = info.selection.model }
+        // Mientras la app cambia la selección, el servidor aún devuelve la
+        // anterior: se deja la de la app, que es la que se está aplicando.
+        if !isSwitching {
+            if agentID != info.selection.agent { agentID = info.selection.agent }
+            if model != info.selection.model { model = info.selection.model }
+        }
     }
 
     func load(client: OpenCodeClient) async {
@@ -329,7 +398,13 @@ final class ChatSessionModel: ObservableObject {
     /// The turn starts in the app before the server announces it: the bar says
     /// "Preparing" from the first instant, with no empty gap.
     func markTurnStarted() {
-        guard !activityState.isActive else { return }
+        // Un turno nuevo deja atrás el flujo y el aviso del anterior: si el
+        // aviso seguía «terminando» —o un settle del turno previo aún andaba—
+        // el turno nuevo no empezaba y se quedaba sin resultado.
+        turnToken += 1
+        turnStartedAt = Date()
+        turnSettled = false
+        settlingToken = nil
 
         var fresh = AgentActivity()
         fresh.startedAt = Date()
@@ -343,6 +418,20 @@ final class ChatSessionModel: ObservableObject {
     }
 
     func markIdle() {
+        // Lo que pasó en el turno que acaba de terminar: la tarjeta lo cuenta
+        // y la app avisa de ello con una notificación.
+        let wasRunning = status.isRunning || activityState.isActive
+        let outcome: TurnOutcome
+
+        switch activityState.phase {
+        case .failed(let message):
+            outcome = .failed(message)
+        case .interrupted(let message):
+            outcome = .interrupted(message)
+        default:
+            outcome = .finished
+        }
+
         if permissions.isEmpty {
             status = .idle
         }
@@ -350,6 +439,103 @@ final class ChatSessionModel: ObservableObject {
         // it so the loading symbol does not stay forever.
         isCompacting = false
         compactionBaseline = nil
-        clearLive()
+
+        if ChatRunState.hasResult(messages) {
+            turnSettled = true
+            turnStartedAt = nil
+            clearLive()
+        } else {
+            // La respuesta que llegó por el flujo se queda: el servidor aún no
+            // la tiene en el hilo, y borrarla aquí dejaba el chat sin el
+            // resultado justo cuando decía que había terminado.
+            flushTask?.cancel()
+            flushTask = nil
+            activityState = AgentActivity()
+            publishActivity()
+        }
+
+        // Si el turno ni siquiera había empezado no hay nada que contar.
+        guard wasRunning else { return }
+
+        // La tarjeta dice cómo fue y se queda hasta que el usuario la pulse o
+        // abra la app; la notificación llega si no está mirando el chat.
+        TurnLiveActivity.shared.finish(sessionID: sessionID, outcome: outcome)
+        onTurnEnd?(outcome)
+    }
+
+    /// El servidor avisa de que el turno ha terminado —o la app lo deduce del
+    /// hilo—: antes de soltarlo se sigue leyendo hasta que el hilo trae la
+    /// respuesta, porque el mensaje final llega a veces después del aviso y el
+    /// chat se quedaba «en espera» sin nada que enseñar.
+    ///
+    /// La respuesta que ya había llegado por el flujo se queda aunque el
+    /// servidor no la mande: nunca se pierde lo que se estaba viendo.
+    func settle(client: OpenCodeClient, token: Int) async {
+        // El aviso es del turno `token`: si ya ha empezado otro, este es del
+        // anterior y no puede cerrar el nuevo, que era lo que dejaba un turno
+        // sí y otro sin resultado.
+        guard token == turnToken else { return }
+        guard settlingToken != token else { return }
+        settlingToken = token
+        defer { if settlingToken == token { settlingToken = nil } }
+
+        // Un turno que ha fallado o se ha detenido ya tiene su resultado (el
+        // error o el aviso): no hay que esperar a un mensaje que no va a venir.
+        var stopped = false
+        switch activityState.phase {
+        case .failed, .interrupted:
+            stopped = true
+        default:
+            break
+        }
+
+        // La barra dice que está terminando mientras llega la respuesta.
+        if !ChatRunState.hasResult(messages) {
+            var finishing = activityState
+            finishing.signals.finishing = true
+            activityState = finishing
+            publishActivity()
+        }
+
+        await refresh(client: client)
+
+        // The final message may come a little after the end notice: it is read
+        // a few more times, a little apart, before giving up.
+        let deadline = Date().addingTimeInterval(20)
+        while token == turnToken, !stopped, !ChatRunState.hasResult(messages),
+              Date() < deadline, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard token == turnToken else { return }
+            await refresh(client: client)
+
+            switch activityState.phase {
+            case .failed, .interrupted:
+                stopped = true
+            default:
+                break
+            }
+        }
+
+        // El turno siguiente ya empezó: este aviso no puede cerrarlo.
+        guard token == turnToken else { return }
+
+        // Si el servidor no la mandó, al menos se dice, en vez de dejar el
+        // chat en «en espera» como si no hubiera nada que esperar.
+        if !ChatRunState.hasResult(messages), lastError == nil {
+            lastError = L(
+                "El servidor no ha enviado la respuesta de este turno.",
+                "The server has not sent this turn's answer."
+            )
+        }
+
+        markIdle()
+    }
+
+    /// El turno empezó y aún no tiene su respuesta en el hilo: se sigue
+    /// leyendo aunque el aviso de fin no llegue, para que el resultado salga
+    /// siempre sin tener que mandar otro prompt.
+    var isAwaitingResult: Bool {
+        guard !turnSettled, let startedAt = turnStartedAt else { return false }
+        return Date().timeIntervalSince(startedAt) < 120
     }
 }

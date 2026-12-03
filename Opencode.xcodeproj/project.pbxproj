@@ -7,11 +7,45 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00F66DBA67178E08836C2D8F /* OpencodeWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D05BE3CD0A389C7431D2883C /* OpencodeWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4B40AF62EFA5CF5A8FA274A2 /* TurnActivityKit in Frameworks */ = {isa = PBXBuildFile; productRef = 72826AAC57E25E94D50F6EBF /* TurnActivityKit */; };
+		5BD076659AC975412AC10BD0 /* OpencodeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61C41C7F77EA97D33D2A29AA /* OpencodeWidgets.swift */; };
 		B4275A1D30B45A0C00EB73D2 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = ACF8A0092A2CC3E2FD282CCE /* SwiftTerm */; };
+		DA5107442A76ECDF371934E0 /* TurnActivityKit in Frameworks */ = {isa = PBXBuildFile; productRef = 72826AAC57E25E94D50F6EBF /* TurnActivityKit */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		626E747A4D3709699325BE0D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0B0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C169D3B3EE7B0A6BEF89A3F;
+			remoteInfo = OpencodeWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		E21482F4A907FC216C25EF52 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				00F66DBA67178E08836C2D8F /* OpencodeWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		0B0000000000000000000003 /* Opencode.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Opencode.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		16971C6890A395352C4A0FB4 /* Info.plist */ = {isa = PBXFileReference; explicitFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		48ED4B3CC7A1567D19838812 /* TurnActivityKit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TurnActivityKit; sourceTree = "<group>"; };
+		61C41C7F77EA97D33D2A29AA /* OpencodeWidgets.swift */ = {isa = PBXFileReference; explicitFileType = sourcecode.swift; path = OpencodeWidgets.swift; sourceTree = "<group>"; };
+		77B516B7B3D5AB65AFC5EF24 /* OpencodeWidgets.entitlements */ = {isa = PBXFileReference; explicitFileType = text.plist.entitlements; path = OpencodeWidgets.entitlements; sourceTree = "<group>"; };
+		B2E10CA65D40172646E90E34 /* Opencode.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = Opencode.entitlements; path = Opencode/Opencode.entitlements; sourceTree = "<group>"; };
+		D05BE3CD0A389C7431D2883C /* OpencodeWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = OpencodeWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -41,6 +75,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				B4275A1D30B45A0C00EB73D2 /* SwiftTerm in Frameworks */,
+				4B40AF62EFA5CF5A8FA274A2 /* TurnActivityKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A6E5C7D729644F382E3B2F49 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DA5107442A76ECDF371934E0 /* TurnActivityKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -52,6 +95,9 @@
 			children = (
 				0B0000000000000000000005 /* Opencode */,
 				0B0000000000000000000004 /* Products */,
+				68C80018A63065ED1DE0108A /* OpencodeWidgets */,
+				B2E10CA65D40172646E90E34 /* Opencode.entitlements */,
+				48ED4B3CC7A1567D19838812 /* TurnActivityKit */,
 			);
 			sourceTree = "<group>";
 		};
@@ -59,8 +105,19 @@
 			isa = PBXGroup;
 			children = (
 				0B0000000000000000000003 /* Opencode.app */,
+				D05BE3CD0A389C7431D2883C /* OpencodeWidgets.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		68C80018A63065ED1DE0108A /* OpencodeWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				61C41C7F77EA97D33D2A29AA /* OpencodeWidgets.swift */,
+				16971C6890A395352C4A0FB4 /* Info.plist */,
+				77B516B7B3D5AB65AFC5EF24 /* OpencodeWidgets.entitlements */,
+			);
+			path = OpencodeWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -73,10 +130,12 @@
 				0B0000000000000000000007 /* Sources */,
 				0B0000000000000000000008 /* Frameworks */,
 				0B0000000000000000000009 /* Resources */,
+				E21482F4A907FC216C25EF52 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9DDC5088EDE2A89A00DEC252 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0B0000000000000000000005 /* Opencode */,
@@ -84,10 +143,31 @@
 			name = Opencode;
 			packageProductDependencies = (
 				ACF8A0092A2CC3E2FD282CCE /* SwiftTerm */,
+				72826AAC57E25E94D50F6EBF /* TurnActivityKit */,
 			);
 			productName = Opencode;
 			productReference = 0B0000000000000000000003 /* Opencode.app */;
 			productType = "com.apple.product-type.application";
+		};
+		0C169D3B3EE7B0A6BEF89A3F /* OpencodeWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BDF3B2DD14983D4FD1F97514 /* Build configuration list for PBXNativeTarget "OpencodeWidgets" */;
+			buildPhases = (
+				BD3D1C1E666EF3E5CAB6F273 /* Sources */,
+				A6E5C7D729644F382E3B2F49 /* Frameworks */,
+				3C9C7CDBC328206BCA26F4A6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OpencodeWidgets;
+			packageProductDependencies = (
+				72826AAC57E25E94D50F6EBF /* TurnActivityKit */,
+			);
+			productName = OpencodeWidgets;
+			productReference = D05BE3CD0A389C7431D2883C /* OpencodeWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -116,6 +196,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				5F1A387DC9EA595667ACBC7E /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+				A1B2C3D4E5F60718293A4B5C /* XCLocalSwiftPackageReference "TurnActivityKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0B0000000000000000000004 /* Products */;
@@ -123,12 +204,20 @@
 			projectRoot = "";
 			targets = (
 				0B0000000000000000000006 /* Opencode */,
+				0C169D3B3EE7B0A6BEF89A3F /* OpencodeWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0B0000000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3C9C7CDBC328206BCA26F4A6 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -145,7 +234,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		BD3D1C1E666EF3E5CAB6F273 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5BD076659AC975412AC10BD0 /* OpencodeWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9DDC5088EDE2A89A00DEC252 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = OpencodeWidgets;
+			target = 0C169D3B3EE7B0A6BEF89A3F /* OpencodeWidgets */;
+			targetProxy = 626E747A4D3709699325BE0D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0B000000000000000000000B /* Debug */ = {
@@ -272,12 +378,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Opencode/Opencode.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 33XNU3HWDK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Opencode/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -301,12 +409,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Opencode/Opencode.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 33XNU3HWDK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Opencode/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -324,6 +434,68 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		775B5D1E9A3B6762E9B9C4D1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = OpencodeWidgets/OpencodeWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				DEVELOPMENT_TEAM = 33XNU3HWDK;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OpencodeWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.salva.Opencode.opencodewidgets;
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = OpencodeWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A3ABA0E19507E5275F6A8DED /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = OpencodeWidgets/OpencodeWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				DEVELOPMENT_TEAM = 33XNU3HWDK;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OpencodeWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.salva.Opencode.opencodewidgets;
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = OpencodeWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
@@ -346,7 +518,23 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		BDF3B2DD14983D4FD1F97514 /* Build configuration list for PBXNativeTarget "OpencodeWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3ABA0E19507E5275F6A8DED /* Debug */,
+				775B5D1E9A3B6762E9B9C4D1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A1B2C3D4E5F60718293A4B5C /* XCLocalSwiftPackageReference "TurnActivityKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = TurnActivityKit;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		5F1A387DC9EA595667ACBC7E /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
@@ -360,6 +548,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		72826AAC57E25E94D50F6EBF /* TurnActivityKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1B2C3D4E5F60718293A4B5C /* XCLocalSwiftPackageReference "TurnActivityKit" */;
+			productName = TurnActivityKit;
+		};
 		ACF8A0092A2CC3E2FD282CCE /* SwiftTerm */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5F1A387DC9EA595667ACBC7E /* XCRemoteSwiftPackageReference "SwiftTerm" */;

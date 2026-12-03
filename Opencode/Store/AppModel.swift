@@ -92,6 +92,14 @@ final class AppModel: ObservableObject {
     @Published var agents: [AgentInfo] = []
     @Published var commands: [SlashCommand] = []
     @Published var isCatalogLoading = false
+    /// When the catalogue was last read. Opening a chat reads it again only
+    /// after a while, so the menus pick up an agent installed meanwhile
+    /// without asking the server for every tab.
+    private var lastCatalogLoad: Date?
+    /// Second reading scheduled after connecting: an OpenCode server loads the
+    /// project's agents (and its plugins) for a folder the first time it is
+    /// asked for it, so the first answer can carry only the built-ins.
+    private var catalogRefreshTask: Task<Void, Never>?
 
     /// Visible section of the app. It lives here so opening a file from Files
     /// leads straight to the code tab.
@@ -104,6 +112,32 @@ final class AppModel: ObservableObject {
     /// they can be answered with the app closed or in the background. On
     /// unless turned off in Settings.
     @Published var notifiesPermissions: Bool = PermissionAlerts.isEnabled()
+
+    /// Whether the end of a turn is announced with a notification when the app
+    /// is not showing that chat. On unless turned off in Settings.
+    @Published var notifiesTurns: Bool = TurnNotifier.isEnabled()
+
+    /// Último agente elegido por el usuario: al abrir una sesión nueva (o una
+    /// que el servidor no ha configurado) se aplica de nuevo, para que no
+    /// haya que elegirlo cada vez.
+    var lastAgentID: String? {
+        get { UserDefaults.standard.string(forKey: Self.lastAgentIDKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.lastAgentIDKey) }
+    }
+
+    /// Último modelo y esfuerzo (variante) elegidos por el usuario.
+    var lastModel: ModelRef? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: Self.lastModelKey),
+                  let value = try? JSONDecoder().decode(ModelRef.self, from: data)
+            else { return nil }
+            return value
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.lastModelKey) }
+    }
+
+    private static let lastAgentIDKey = "opencode.lastAgent.v1"
+    private static let lastModelKey = "opencode.lastModel.v1"
 
     private var eventStream: EventStream?
     private var refreshTasks: [String: Task<Void, Never>] = [:]
@@ -156,6 +190,16 @@ final class AppModel: ObservableObject {
         self.password = active.map { Keychain.load(account: $0.keychainAccount) } ?? ""
 
         PermissionNotifier.shared.configure(serverName: active?.displayName)
+
+        // Una notificación de un turno terminado que se pulsa abre su chat.
+        NotificationCenter.default.addObserver(
+            forName: .turnNotificationOpened,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let sessionID = note.object as? String else { return }
+            Task { await self?.openSession(sessionID) }
+        }
     }
 
     /// Changes the app's language and saves it for the next launch.
@@ -275,10 +319,15 @@ final class AppModel: ObservableObject {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            PermissionNotifier.shared.setForeground(
-                true,
-                visibleSessionID: activeTab?.tab.chatSessionID
-            )
+            let visible = activeTab?.tab.chatSessionID
+            PermissionNotifier.shared.setForeground(true, visibleSessionID: visible)
+            TurnNotifier.shared.setForeground(true, visibleSessionID: visible)
+            TurnNotifier.shared.prepare()
+
+            // El usuario abre la app: las tarjetas de los turnos que ya han
+            // terminado se retiran. No se van solas, pero al abrir la app sí.
+            TurnLiveActivity.shared.dismissFinished()
+
             // A permission may have been answered from a notification while
             // the app was away: the chat cards are brought in line again.
             Task { await refreshChatPermissions() }
@@ -289,13 +338,21 @@ final class AppModel: ObservableObject {
             // The poll of the thread is a task that can be suspended with the
             // app: it is started again for the chats that are still running,
             // so a turn does not stay frozen until the next event.
-            for (sessionID, chat) in chats where chat.status.isRunning {
+            for (sessionID, chat) in chats
+            where chat.status.isRunning || chat.isAwaitingResult {
                 scheduleRefresh(sessionID: sessionID)
             }
+            // Los agentes, modelos y comandos pueden haberse instalado o
+            // cambiado mientras la app estaba fuera: se vuelve a leer el
+            // catálogo del servidor para que aparezcan sin reiniciar, con una
+            // segunda lectura por si el servidor aún no los había registrado.
+            Task { await loadCatalog(force: true) }
+            scheduleCatalogRefresh()
         case .background, .inactive:
             // On the way out, one last look before iOS suspends the app, and
             // the background refresh is queued so Permissions are not missed.
             PermissionNotifier.shared.setForeground(false, visibleSessionID: nil)
+            TurnNotifier.shared.setForeground(false, visibleSessionID: nil)
             BackgroundPermissionCheck.schedule()
             Task { await PermissionNotifier.shared.pollServer() }
         @unknown default:
@@ -339,14 +396,35 @@ final class AppModel: ObservableObject {
         }
 
         startEvents(client)
-        await loadCatalog()
+        await loadCatalog(force: true)
         await refreshAll()
+        scheduleCatalogRefresh()
+    }
+
+    /// Reads the catalogue again a moment after connecting, because a server
+    /// registers the project's agents and the plugins' when it resolves the
+    /// folder: reading it at once can find the built-ins alone.
+    private func scheduleCatalogRefresh(after seconds: Double = 1.5) {
+        catalogRefreshTask?.cancel()
+        catalogRefreshTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            await self.loadCatalog(force: true)
+        }
     }
 
     /// Loads the server's models, agents and commands. A failure here does not
     /// break the app: the chat menus keep whatever they had.
-    func loadCatalog() async {
+    ///
+    /// The agents are read for the folder the app works in and for the
+    /// server's own, and both lists are merged: the catalogue is loaded per
+    /// location, so a folder the app has not opened leaves its agents out of
+    /// the answer and the menu used to show only the built-ins.
+    func loadCatalog(force: Bool = false) async {
         guard let client, !isCatalogLoading else { return }
+        if !force, let last = lastCatalogLoad, Date().timeIntervalSince(last) < 8 {
+            return
+        }
 
         isCatalogLoading = true
         defer { isCatalogLoading = false }
@@ -356,11 +434,32 @@ final class AppModel: ObservableObject {
         if let values = try? await client.models(directory: directory) {
             models = values
         }
-        if let values = try? await client.agents(directory: directory) {
-            agents = values
+
+        var lists: [[AgentInfo]] = []
+        if !directory.isEmpty, let values = try? await client.agents(directory: directory) {
+            lists.append(values)
         }
+        if let values = try? await client.agents() {
+            lists.append(values)
+        }
+
+        if !lists.isEmpty {
+            var merged: [AgentInfo] = []
+            var seen: Set<String> = []
+            for list in lists {
+                for agent in list where seen.insert(agent.id).inserted {
+                    merged.append(agent)
+                }
+            }
+            if merged != agents { agents = merged }
+        }
+
         if let values = try? await client.commands(directory: directory) {
             commands = values
+        }
+
+        if !lists.isEmpty {
+            lastCatalogLoad = Date()
         }
     }
 
@@ -461,6 +560,10 @@ final class AppModel: ObservableObject {
 
     // MARK: - Events
 
+    /// The events the app asks for. Every name has to be one the server knows:
+    /// `GET /api/event` only accepts its list of types and, with any other
+    /// (the old `location.reload`, for example), it answers 400 and no event
+    /// arrives at all.
     private static let subscribedEvents = [
         "session.created",
         "session.idle",
@@ -492,6 +595,17 @@ final class AppModel: ObservableObject {
         "session.compaction.ended",
         "session.compaction.failed",
         "session.renamed",
+        "session.agent.selected",
+        "session.model.selected",
+        "agent.updated",
+        "model.updated",
+        "provider.updated",
+        "config.updated",
+        "models-dev.refreshed",
+        "plugin.updated",
+        "command.updated",
+        "skill.updated",
+        "location.shutdown",
         "permission.asked",
         "permission.replied",
         "form.created",
@@ -532,6 +646,22 @@ final class AppModel: ObservableObject {
         "session.execution.interrupted"
     ]
 
+    /// The server's catalogue changed: an agent, a model, a provider or a
+    /// location's configuration was installed, removed or edited, also from
+    /// another client. They have no session: read at once, so the menus show
+    /// them with the app open.
+    private static let catalogEvents: Set<String> = [
+        "agent.updated",
+        "model.updated",
+        "provider.updated",
+        "config.updated",
+        "models-dev.refreshed",
+        "plugin.updated",
+        "command.updated",
+        "skill.updated",
+        "location.shutdown"
+    ]
+
     private func startEvents(_ client: OpenCodeClient) {
         eventStream?.stop()
 
@@ -544,6 +674,7 @@ final class AppModel: ObservableObject {
 
         stream.start(
             request: request,
+            fallback: client.eventStreamRequest(),
             onEvent: { [weak self] event in
                 self?.handle(event: event)
             },
@@ -579,7 +710,21 @@ final class AppModel: ObservableObject {
             return
         }
 
+        // El catálogo cambió en el servidor (un agente, un modelo, un
+        // proveedor o la configuración de la carpeta): se vuelve a leer para
+        // que los menús lo muestren sin reiniciar la app.
+        if Self.catalogEvents.contains(event.type) {
+            Task { await loadCatalog(force: true) }
+            return
+        }
+
         guard let sessionID = event.sessionID, let chat = chats[sessionID] else {
+            return
+        }
+
+        // La selección del chat cambió (desde aquí o desde otro cliente): los
+        // menús se ponen al día sin volver a leer el hilo.
+        if applySelection(event, to: chat) {
             return
         }
 
@@ -648,15 +793,52 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Puts a chat's menus in line with a selection notice, the one this app
+    /// sends and the one another client sends. It is not the thread: the turn
+    /// is not read again.
+    private func applySelection(_ event: ServerEvent, to chat: ChatSessionModel) -> Bool {
+        let data = event.payload["data"] ?? event.payload
+
+        if event.type == "session.agent.selected" || event.type == "agent.selected" {
+            let agent = data["agent"]?.stringValue
+                ?? data["agentID"]?.stringValue
+                ?? data["info"]?["agent"]?.stringValue
+            if let agent, !agent.isEmpty, agent != chat.agentID {
+                chat.agentID = agent
+            }
+            return true
+        }
+
+        if event.type == "session.model.selected" || event.type == "model.selected" {
+            let model = ModelRef.parse(data["model"] ?? data["info"]?["model"])
+            if let model, model != chat.model {
+                chat.model = model
+            }
+            return true
+        }
+
+        return false
+    }
+
     private func finishChatRun(_ chat: ChatSessionModel) {
         Task {
-            // The thread is re-read first and the turn released afterwards, so
-            // the step that was being watched does not vanish while the
-            // server's final message arrives.
-            await refreshChat(chat.sessionID, countUnread: !isActiveChat(chat.sessionID))
-            chat.markIdle()
-            if let client {
-                await chat.refreshPermissions(client: client)
+            // El aviso de fin llega a veces antes que el mensaje final: el
+            // hilo se sigue leyendo hasta que trae la respuesta y solo
+            // entonces se suelta el turno. Antes se soltaba con una sola
+            // lectura, y el chat se quedaba «en espera» sin resultado.
+            guard let client else {
+                chat.markIdle()
+                return
+            }
+
+            let sessionID = chat.sessionID
+            let token = chat.turnToken
+            await chat.settle(client: client, token: token)
+            await chat.refreshPermissions(client: client)
+
+            // La pestaña que no se está mirando cuenta el turno acabado.
+            if !isActiveChat(sessionID) {
+                chat.unreadCount += 1
             }
         }
     }
@@ -702,12 +884,25 @@ final class AppModel: ObservableObject {
         guard refreshTasks[sessionID] == nil else { return }
 
         refreshTasks[sessionID] = Task { [weak self] in
+            var quiet = 0
+
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard let self, !Task.isCancelled else { return }
-                guard let chat = self.chats[sessionID], chat.status.isRunning else { break }
+                guard let self, !Task.isCancelled else { break }
+                guard let chat = self.chats[sessionID] else { break }
 
                 await self.refreshChat(sessionID, countUnread: false)
+
+                // Se sigue leyendo mientras el turno trabaja **y** hasta que su
+                // respuesta está en el hilo: el aviso de fin puede no llegar o
+                // llegar antes que el mensaje, y el resultado tiene que salir
+                // sin mandar otro prompt.
+                if chat.status.isRunning || chat.isAwaitingResult {
+                    quiet = 0
+                } else {
+                    quiet += 1
+                    if quiet >= 2 { break }
+                }
             }
 
             self?.refreshTasks[sessionID] = nil
@@ -750,7 +945,7 @@ final class AppModel: ObservableObject {
         guard let client else { return }
 
         if models.isEmpty || agents.isEmpty || commands.isEmpty {
-            await loadCatalog()
+            await loadCatalog(force: true)
         }
 
         for item in tabs {
@@ -1024,6 +1219,12 @@ final class AppModel: ObservableObject {
         // The chat on screen shows its permissions in the chat card, so no
         // banner is posted on top of it.
         PermissionNotifier.shared.setVisibleChat(item.tab.chatSessionID)
+        TurnNotifier.shared.setVisibleChat(item.tab.chatSessionID)
+
+        // El chat se abre: el aviso de su último turno ya no hace falta.
+        if let sessionID = item.tab.chatSessionID {
+            TurnNotifier.shared.clear(sessionID: sessionID)
+        }
 
         if splitTabID == id { splitTabID = nil }
         if bottomTabID == id { bottomTabID = nil }
@@ -1068,13 +1269,28 @@ final class AppModel: ObservableObject {
                 chat.onTitleChange = { [weak self] title in
                     self?.applyChatTitle(title, sessionID: sessionID)
                 }
+                chat.onTurnEnd = { [weak self] outcome in
+                    self?.announceTurnEnd(sessionID: sessionID, outcome: outcome)
+                }
             }
 
-            // The tab is kept even with no connection: otherwise it stayed on
-            // "Preparando pestaña" forever when it was opened while the server
-            // was unreachable, and coming back never loaded it.
-            guard let client, !chat.loaded else { return }
-            Task { await chat.load(client: client) }
+            // La pestaña se mantiene aunque no haya conexión: si se abrió con
+            // el servidor inaccesible, volver a entrar la carga de nuevo.
+            guard let client else { return }
+            Task {
+                await chat.load(client: client)
+                await applyLastSelection(to: chat)
+                // Un agente instalado con la app abierta aparece al abrir un
+                // chat: el catálogo se vuelve a leer si hace un rato que no
+                // se hace (no se pide para cada pestaña).
+                await loadCatalog()
+
+                // Un turno que ya estaba en marcha al abrir la pestaña se
+                // sigue leyendo hasta tener su respuesta.
+                if chat.status.isRunning || chat.isAwaitingResult {
+                    scheduleRefresh(sessionID: sessionID)
+                }
+            }
 
         case .terminal(let ptyID, let cwd):
             // The same with a terminal: it is created with no client so the tab
@@ -1108,11 +1324,59 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Aplica al chat el último agente, modelo y esfuerzo elegidos por el
+    /// usuario, solo cuando el servidor no ha seleccionado nada propio para esa
+    /// sesión. Así cada sesión abierta recupera la elección anterior sin
+    /// sobrescribir lo que el servidor ya tiene guardado.
+    /// Aplica al chat el último agente y modelo elegidos por el usuario.
+    ///
+    /// Con `always` los aplica aunque el servidor tenga una selección propia:
+    /// una sesión recién creada siempre trae la de serie (`build` y su modelo),
+    /// así que sin esto la nueva nunca se abría con lo último usado. Al abrir
+    /// una sesión que ya existía se aplican solo si el servidor no tiene nada
+    /// guardado para ella, para no pisar lo que ya tiene.
+    ///
+    /// El modelo lleva su esfuerzo (la variante), así que se aplica con él.
+    private func applyLastSelection(to chat: ChatSessionModel, always: Bool = false) async {
+        if let last = lastAgentID, isKnown(agent: last),
+           always || chat.agentID == nil, chat.agentID != last {
+            await selectAgent(last, sessionID: chat.sessionID)
+        }
+
+        if let last = lastModel, isKnown(model: last),
+           always || chat.model == nil, chat.model != last {
+            await selectModel(last, sessionID: chat.sessionID)
+        }
+    }
+
+    /// `true` si el servidor sigue publicando ese agente. Sin catálogo leído
+    /// se da por bueno: lo que importa es aplicar la elección.
+    private func isKnown(agent id: String) -> Bool {
+        agents.isEmpty || agents.contains { $0.id == id }
+    }
+
+    /// `true` si el servidor sigue publicando ese modelo.
+    private func isKnown(model ref: ModelRef) -> Bool {
+        models.isEmpty || models.contains { $0.id == ref.id && $0.providerID == ref.providerID }
+    }
+
     private func applyChatTitle(_ title: String, sessionID: String) {
         guard let index = tabs.firstIndex(where: { $0.tab.chatSessionID == sessionID }) else {
             return
         }
         tabs[index].titleOverride = title
+    }
+
+    /// El turno de un chat ha terminado: con la app fuera —o con otro chat en
+    /// pantalla— llega una notificación; con ese chat a la vista no, porque ya
+    /// se está viendo.
+    private func announceTurnEnd(sessionID: String, outcome: TurnOutcome) {
+        guard let chat = chats[sessionID] else { return }
+        TurnNotifier.shared.announce(
+            sessionID: sessionID,
+            chatTitle: visibleTitle(for: chat),
+            outcome: outcome
+        )
     }
 
     func updateBrowserTab(id: UUID, url: String, title: String) {
@@ -1243,20 +1507,37 @@ final class AppModel: ObservableObject {
         }
 
         do {
+            // La sesión nueva nace ya con el último agente, modelo y esfuerzo
+            // elegidos: `POST /api/session` los acepta, así que no llega a
+            // usar los del servidor ni un instante. Si el servidor los
+            // ignorara, se aplican después con sus rutas.
+            let agent = lastAgentID.flatMap { isKnown(agent: $0) ? $0 : nil }
+            let model = lastModel.flatMap { isKnown(model: $0) ? $0 : nil }
+
             let created = try await client.createSession(
                 title: nil,
-                directory: settings.defaultDirectory
+                directory: settings.defaultDirectory,
+                agent: agent,
+                model: model
             )
 
             let chat = ChatSessionModel(sessionID: created.id, title: created.title)
+            // Lo que el servidor devuelve al crearla es ya la selección con la
+            // que se ha creado: las barras la muestran desde el primer dibujo.
+            chat.agentID = created.selection.agent
+            chat.model = created.selection.model
             chats[created.id] = chat
             chat.onTitleChange = { [weak self] title in
                 self?.applyChatTitle(title, sessionID: created.id)
+            }
+            chat.onTurnEnd = { [weak self] outcome in
+                self?.announceTurnEnd(sessionID: created.id, outcome: outcome)
             }
 
             let item = TabItem(tab: .chat(sessionID: created.id))
             addsTab(item)
             await chat.refreshInfo(client: client)
+            await applyLastSelection(to: chat, always: true)
         } catch {
             lastError = error.localizedDescription
         }
@@ -1467,9 +1748,10 @@ final class AppModel: ObservableObject {
 
         await chat.send(client: client)
 
-        // Even if the event stream is slow to announce the start, thread
-        // polling lets the agent's process be seen from the first moment.
-        if chat.status.isRunning {
+        // Even if the event stream is slow to announce the start —or misses
+        // the end—, the thread is polled: its process is seen from the first
+        // moment and its answer arrives without sending another prompt.
+        if chat.status.isRunning || chat.isAwaitingResult {
             scheduleRefresh(sessionID: sessionID)
         }
     }
@@ -1486,15 +1768,70 @@ final class AppModel: ObservableObject {
     }
 
     /// OpenCode commands that `/api/command` does not publish but the app can
-    /// run (compact) or resolve (new session).
+    /// run (compact) or resolve (new session). The server's own commands win on
+    /// duplicates: todo lo que ofrece el servidor se lee directamente de
+    /// `GET /api/command`; esto solo rellena los habituales de 2.4.3 si el
+    /// servidor no los publica.
     static let builtInCommands: [SlashCommand] = [
         SlashCommand(
-            name: "compact",
-            description: "Compacta la conversación de la sesión"
+            name: "new",
+            description: L("Nueva sesión", "New session")
         ),
         SlashCommand(
-            name: "new",
-            description: "Crea una sesión nueva"
+            name: "sessions",
+            description: L("Sesiones del servidor", "Server sessions")
+        ),
+        SlashCommand(
+            name: "models",
+            description: L("Modelos disponibles", "Available models")
+        ),
+        SlashCommand(
+            name: "agents",
+            description: L("Agentes disponibles", "Available agents")
+        ),
+        SlashCommand(
+            name: "undo",
+            description: L("Deshacer el último mensaje", "Undo the last message")
+        ),
+        SlashCommand(
+            name: "redo",
+            description: L("Rehacer lo deshecho", "Redo")
+        ),
+        SlashCommand(
+            name: "editor",
+            description: L("Abrir el editor del mensaje", "Open the message editor")
+        ),
+        SlashCommand(
+            name: "compact",
+            description: L("Compactar la conversación", "Compact the conversation")
+        ),
+        SlashCommand(
+            name: "highlights",
+            description: L("Novedades de la versión", "Release highlights")
+        ),
+        SlashCommand(
+            name: "btw",
+            description: L("Pregunta al hilo", "Ask about the thread")
+        ),
+        SlashCommand(
+            name: "diff",
+            description: L("Ver los cambios", "Show the diff")
+        ),
+        SlashCommand(
+            name: "theme",
+            description: L("Elegir el tema", "Choose the theme")
+        ),
+        SlashCommand(
+            name: "help",
+            description: L("Ayuda", "Help")
+        ),
+        SlashCommand(
+            name: "connect",
+            description: L("Conectar un proveedor", "Connect a provider")
+        ),
+        SlashCommand(
+            name: "automation",
+            description: L("Automatización", "Automation")
         )
     ]
 
@@ -1517,12 +1854,14 @@ final class AppModel: ObservableObject {
     func selectModel(_ ref: ModelRef, sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
         await chat.switchModel(ref, client: client)
+        if chat.lastError == nil { lastModel = ref }
     }
 
     /// Changes the session's agent.
     func selectAgent(_ agentID: String, sessionID: String) async {
         guard let client, let chat = chats[sessionID] else { return }
         await chat.switchAgent(agentID, client: client)
+        if chat.lastError == nil { lastAgentID = agentID }
     }
 
     func interrupt(sessionID: String) async {
@@ -1547,6 +1886,14 @@ final class AppModel: ObservableObject {
         PermissionNotifier.shared.setEnabled(value)
     }
 
+    /// Turns the end-of-turn notifications on or off from Settings; turning
+    /// them on asks iOS for permission, as the permissions' switch does.
+    func setNotifiesTurns(_ value: Bool) {
+        notifiesTurns = value
+        TurnNotifier.storeEnabled(value)
+        if value { TurnNotifier.shared.prepare() }
+    }
+
     // MARK: - Sessions
 
     /// Opens a session that already exists on the server, or focuses its tab if it is already open.
@@ -1561,8 +1908,30 @@ final class AppModel: ObservableObject {
         chat.onTitleChange = { [weak self] title in
             self?.applyChatTitle(title, sessionID: session.id)
         }
+        chat.onTurnEnd = { [weak self] outcome in
+            self?.announceTurnEnd(sessionID: session.id, outcome: outcome)
+        }
 
         addsTab(TabItem(tab: .chat(sessionID: session.id)))
+    }
+
+    /// Opens the session a notification points at, or focuses its tab if it is
+    /// already open. The session is read from the server when the app does not
+    /// know it yet (it was opened from a notification, say).
+    func openSession(_ sessionID: String) async {
+        if let existing = tabs.first(where: { $0.tab.chatSessionID == sessionID }) {
+            activeSection = .work
+            selectTab(existing.id)
+            Haptics.tap()
+            return
+        }
+
+        guard let client, let session = try? await client.session(id: sessionID) else {
+            return
+        }
+
+        activeSection = .work
+        openChat(session)
     }
 
     /// Deletes a server session. If it is open in a tab, the tab is closed;
@@ -1709,8 +2078,22 @@ final class AppModel: ObservableObject {
     }
 
     /// `opencode://pair…` link opened from the iPhone camera or from another
-    /// app: the server is registered directly.
+    /// app: the server is registered directly. `opencode://session/<id>` is the
+    /// link the turn's Live Activity carries: it brings the app back and shows
+    /// the chat that turn belongs to.
     func handle(url: URL) async {
+        if url.scheme == "opencode", url.host == "session" {
+            let sessionID = url.lastPathComponent
+
+            // La tarjeta del turno que ya ha terminado se retira al abrirla
+            // —o al pulsarla, que lleva aquí— y su aviso también.
+            TurnLiveActivity.shared.dismissFinished()
+            TurnNotifier.shared.clear(sessionID: sessionID)
+
+            Task { await openSession(sessionID) }
+            return
+        }
+
         guard let pairing = ServerPairing.parse(url.absoluteString) else {
             lastError = "El enlace no es de OpenCode."
             return
@@ -1751,6 +2134,9 @@ final class AppModel: ObservableObject {
         eventsConnected = false
 
         stopRefreshes()
+        catalogRefreshTask?.cancel()
+        catalogRefreshTask = nil
+        lastCatalogLoad = nil
 
         for session in terminals.values {
             session.disconnect()

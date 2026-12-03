@@ -149,6 +149,13 @@ struct ChatMessage: Identifiable, Hashable {
     }
 }
 
+/// How a turn ended, so the notification and the card can say it.
+enum TurnOutcome: Equatable {
+    case finished
+    case failed(String)
+    case interrupted(String)
+}
+
 enum ChatStatus: Equatable {
     case unknown
     case idle
@@ -188,13 +195,33 @@ enum ChatRunState {
     /// The turn ended: the last message is not the user's and the agent's is
     /// closed, with no step in progress. A compaction in progress also counts
     /// as agent work: the turn is still alive.
+    ///
+    /// It also has to carry a result (`hasResult`): a message that has arrived
+    /// without anything written yet does not close the turn, because its text
+    /// may still be coming and the chat was left «en espera» with no answer.
     static func isFinished(_ messages: [ChatMessage]) -> Bool {
         guard let last = messages.last, last.role != .user else { return false }
         if last.hasRunningStep { return false }
         guard let assistant = messages.last(where: { $0.role == .assistant }) else {
             return false
         }
-        return assistant.isFinished && !assistant.hasRunningStep
+        return assistant.isFinished && !assistant.hasRunningStep && hasResult(messages)
+    }
+
+    /// The thread already carries what the turn answers: the answer's text or a
+    /// step (a tool, a command) to show. An agent message that has arrived
+    /// with nothing in it is not a result yet.
+    static func hasResult(_ messages: [ChatMessage]) -> Bool {
+        guard let assistant = messages.last(where: { $0.role == .assistant }) else {
+            return false
+        }
+
+        let answer = assistant.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !answer.isEmpty { return true }
+
+        return assistant.blocks.contains { block in
+            block.kind != .text && block.kind != .reasoning
+        }
     }
 }
 
